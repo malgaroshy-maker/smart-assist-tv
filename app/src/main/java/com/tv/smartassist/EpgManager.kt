@@ -291,7 +291,7 @@ object EpgManager {
         if (qTokens.isEmpty()) return@withContext emptyList()
 
         val nowMs = System.currentTimeMillis()
-        val horizonMs = nowMs + 24L * 60L * 60L * 1000L
+        val horizonMs = nowMs + 72L * 60L * 60L * 1000L  // whole guide range (~2-3 days)
         val hits = ArrayList<Pair<Double, MatchSearchHit>>()
 
         val combined = ArrayList<Map<String, List<Programme>>>(2)

@@ -194,4 +194,6 @@
     <string name="playback_error">Playback error (%1$s)</string>
     <string name="remind_already_played">That match was already played at %1$s. The next showing is a replay at %2$s on %3$s.</string>
     <string name="replay_tag">Replay</string>
+    <string name="next_not_in_guide">The next match is not in the TV guide yet; it only covers the next 2 days.</string>
+    <string name="sleep_set_seconds">The TV will turn off in %1$d seconds.</string>
 </resources>

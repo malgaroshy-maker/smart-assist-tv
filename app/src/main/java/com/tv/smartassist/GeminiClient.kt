@@ -635,7 +635,7 @@ Transcribe speech into "transcript", set "language" ("ar"|"fr"|"en"), pick one "
 - "control_volume": "param"="up"|"down"|"mute"|"unmute"|"set:<0-100>".
 - "media_control": "param"="play_pause"|"next"|"previous"|"stop".
 - "switch_input": "param"="hdmi1"|"hdmi2"|"hdmi3"|"hdmi4"|"av"|"tv"; "the working/active HDMI" or "شغل الـ HDMI الشغال" -> "param"="auto".
-- "sleep_timer": "turn off the TV in 30 minutes" -> "param"="<minutes>"; "cancel the sleep timer" -> "param"="cancel".
+- "sleep_timer": "turn off the TV in 30 minutes" -> "param"="<minutes>" (hours x60); seconds -> "param"="s<seconds>" (e.g. "after 5 seconds" -> "s5"); "turn off now" -> "param"="now"; "cancel the sleep timer" -> "param"="cancel".
 - "prayer_times": prayer time questions (Tripoli) -> "param"="fajr"|"dhuhr"|"asr"|"maghrib"|"isha"|"sunrise"|"next"|"all"; "adhan banner on/off" -> "param"="banner_on"|"banner_off".
 - "weather": "param"="today"|"tomorrow"|"rain" (add " tomorrow" for rain tomorrow, e.g. "rain tomorrow"); city name in ENGLISH Latin letters in "query" (e.g. "بنغازي" -> "Benghazi"; empty = Tripoli).
 - "navigate_tv": "param"="home".

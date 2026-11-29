@@ -143,6 +143,13 @@ object Reminders {
         }
     }
 
+    fun scheduleSleepSeconds(context: Context, seconds: Int) {
+        val at = System.currentTimeMillis() + seconds * 1000L
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_SLEEP_AT, at).apply()
+        cancelAlarm(context, ACTION_SLEEP_WARN, RC_SLEEP_WARN)
+        scheduleAlarm(context, ACTION_SLEEP_FIRE, RC_SLEEP_FIRE, at) {}
+    }
+
     fun cancelSleep(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SLEEP_AT).apply()
         cancelAlarm(context, ACTION_SLEEP_WARN, RC_SLEEP_WARN)

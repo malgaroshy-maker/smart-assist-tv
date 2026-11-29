@@ -187,4 +187,6 @@
     <string name="playback_error">خطأ في التشغيل (%1$s)</string>
     <string name="remind_already_played">هذه المباراة لُعبت بالفعل الساعة %1$s. العرض القادم إعادة الساعة %2$s على %3$s.</string>
     <string name="replay_tag">إعادة</string>
+    <string name="next_not_in_guide">المباراة القادمة غير موجودة في دليل القنوات بعد، الدليل يغطي يومين فقط.</string>
+    <string name="sleep_set_seconds">سيتم إطفاء التلفزيون بعد %1$d ثانية.</string>
 </resources>

@@ -398,7 +398,7 @@ class AssistantController(
         val firstPlayed = top.firstAiringMs
         val spoken = if (top.isReplay && firstPlayed in 1 until System.currentTimeMillis()) {
             s(R.string.remind_already_played, EpgManager.formatLocalTime(firstPlayed),
-                EpgManager.formatLocalTime(top.programme.startMs), top.displayChannelName)
+                EpgManager.formatLocalTime(top.programme.startMs), top.displayChannelName) + " " + s(R.string.next_not_in_guide)
         } else if (top.isLiveNow) {
             s(R.string.spoken_live_now, top.programme.title, top.displayChannelName)
         } else {
@@ -420,7 +420,7 @@ class AssistantController(
             val playedAt = if (rep.firstAiringMs > 0L && rep.firstAiringMs < rep.programme.startMs)
                 EpgManager.formatLocalTime(rep.firstAiringMs) else "?"
             val msg = s(R.string.remind_already_played, playedAt,
-                EpgManager.formatLocalTime(rep.programme.startMs), rep.displayChannelName)
+                EpgManager.formatLocalTime(rep.programme.startMs), rep.displayChannelName) + " " + s(R.string.next_not_in_guide)
             presentListAndSpeak(s(R.string.remind_title), msg, msg, decision.language)
             return
         }
@@ -845,9 +845,17 @@ class AssistantController(
             Reminders.cancelSleep(context)
             msg = s(R.string.sleep_cancelled)
         } else {
-            val minutes = p.filter { it.isDigit() }.toIntOrNull()?.coerceIn(1, 600) ?: 30
-            Reminders.scheduleSleep(context, minutes)
-            msg = s(R.string.sleep_set, minutes)
+            val num = p.filter { it.isDigit() }.toIntOrNull()
+            if (p == "now" || p.startsWith("s")) {
+                // Seconds ("s5") or "now": no warning banner, straight to the sleep screen.
+                val secs = if (p == "now") 3 else (num ?: 5).coerceIn(1, 3600)
+                Reminders.scheduleSleepSeconds(context, secs)
+                msg = s(R.string.sleep_set_seconds, secs)
+            } else {
+                val minutes = num?.coerceIn(1, 600) ?: 30
+                Reminders.scheduleSleep(context, minutes)
+                msg = s(R.string.sleep_set, minutes)
+            }
         }
         presentListAndSpeak(s(R.string.sleep_title), msg, msg, decision.language)
     }
