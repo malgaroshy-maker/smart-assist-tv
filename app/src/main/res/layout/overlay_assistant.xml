@@ -49,6 +49,7 @@
                 android:ellipsize="end"
                 android:maxLines="2"
                 android:text="@string/listening"
+                android:textAlignment="viewStart"
                 android:textColor="@color/text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -68,6 +69,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
+            android:textAlignment="viewStart"
             android:textColor="@color/accent_cyan"
             android:textSize="15sp"
             android:visibility="gone" />
@@ -79,8 +81,17 @@
             android:layout_marginTop="8dp"
             android:lineSpacingExtra="3dp"
             android:maxLines="6"
+            android:textAlignment="viewStart"
             android:textColor="@color/text_primary"
             android:textSize="17sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/picker_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
             android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

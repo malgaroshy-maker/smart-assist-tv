@@ -1,7 +1,13 @@
 package com.tv.smartassist
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.view.Gravity
+import android.widget.ArrayAdapter
+import android.widget.FrameLayout
+import android.widget.ListView
+import java.lang.ref.WeakReference
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -80,6 +86,17 @@ class TvPlayerActivity : Activity() {
     private var currentSeriesId = ""
     private var osdVisible = true
     private var retriedStream = false
+    private var watchKey = ""
+    private var pendingResumeMs = 0L
+    private var channelListView: ListView? = null
+    private var longPressHandled = false
+
+    private val saveRunnable = object : Runnable {
+        override fun run() {
+            saveProgressNow()
+            mainHandler.postDelayed(this, SAVE_INTERVAL_MS)
+        }
+    }
 
     private val hideOsdRunnable = Runnable { setOsdVisible(false) }
     private val tickRunnable = object : Runnable {
@@ -91,8 +108,14 @@ class TvPlayerActivity : Activity() {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Lang.ctx(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instance = WeakReference(this)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
         enableFullscreen()
         setContentView(R.layout.activity_tv_player)
 
@@ -128,16 +151,36 @@ class TvPlayerActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isVisible = true
         enableFullscreen()
         player?.playWhenReady = true
+        mainHandler.removeCallbacks(saveRunnable)
+        if (mode != MODE_LIVE) mainHandler.postDelayed(saveRunnable, SAVE_INTERVAL_MS)
     }
 
     override fun onPause() {
+        isVisible = false
+        saveProgressNow()
+        mainHandler.removeCallbacks(saveRunnable)
         super.onPause()
         player?.pause()
     }
 
+    /** Saves the playback position (movies / episodes only) every 10 s, on pause and on exit. */
+    private fun saveProgressNow(finished: Boolean = false) {
+        if (watchKey.isEmpty() || mode == MODE_LIVE) return
+        val exo = player ?: return
+        if (exo.playbackState == Player.STATE_IDLE) return
+        val dur = exo.duration.let { if (it == C.TIME_UNSET || it < 0) 0L else it }
+        val pos = if (finished && dur > 0) dur else exo.currentPosition.coerceAtLeast(0L)
+        WatchStore.savePosition(this, watchKey, pos, dur)
+    }
+
     override fun onDestroy() {
+        saveProgressNow()
+        mainHandler.removeCallbacks(saveRunnable)
+        isVisible = false
+        if (instance?.get() === this) instance = null
         mainHandler.removeCallbacks(hideOsdRunnable)
         mainHandler.removeCallbacks(tickRunnable)
         uiScope.cancel()
@@ -194,6 +237,7 @@ class TvPlayerActivity : Activity() {
                     }
                     Player.STATE_ENDED -> {
                         progressBuffering.visibility = View.GONE
+                        saveProgressNow(finished = true)
                         if (mode == MODE_SERIES && currentSeriesId.isNotEmpty()) {
                             triggerNextSeriesEpisode()
                         } else if (mode != MODE_LIVE) {
@@ -223,12 +267,12 @@ class TvPlayerActivity : Activity() {
                         videoSize.height >= 700 -> "720p"
                         else -> "${videoSize.height}p"
                     }
-                    tvBadge.text = if (mode == MODE_LIVE) "LIVE • $qLabel" else qLabel
+                    tvBadge.text = if (mode == MODE_LIVE) "${getString(R.string.badge_live)} \u2022 $qLabel" else qLabel
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                Log.w(TAG, "ExoPlayer error for $currentTitle ($currentUrl): ${error.errorCodeName}", error)
+                Log.w(TAG, "ExoPlayer error for $currentTitle (${Redact.url(currentUrl)}): ${error.errorCodeName} ${Redact.text(error.message)}")
                 if (!retriedStream && currentUrl.isNotEmpty()) {
                     retriedStream = true
                     if (mode == MODE_LIVE) {
@@ -243,14 +287,14 @@ class TvPlayerActivity : Activity() {
                             }
                         }
                     }
-                    Log.i(TAG, "Retrying playback once for $currentTitle -> $currentUrl")
+                    Log.i(TAG, "Retrying playback once for $currentTitle -> ${Redact.url(currentUrl)}")
                     playStream(currentUrl, currentExt)
                     return
                 }
                 progressBuffering.visibility = View.GONE
                 Toast.makeText(
                     this@TvPlayerActivity,
-                    "Playback error (${error.errorCodeName})",
+                    getString(R.string.playback_error, error.errorCodeName),
                     Toast.LENGTH_LONG
                 ).show()
                 showOsd(autoHide = false)
@@ -268,9 +312,12 @@ class TvPlayerActivity : Activity() {
             return
         }
 
+        saveProgressNow()
         retriedStream = false
         currentUrl = url
-        currentTitle = intent.getStringExtra(EXTRA_TITLE)?.trim().orEmpty().ifEmpty { "Smart Assist Player" }
+        watchKey = intent.getStringExtra(EXTRA_WATCH_KEY)?.trim().orEmpty()
+        pendingResumeMs = intent.getLongExtra(EXTRA_RESUME_MS, 0L)
+        currentTitle = intent.getStringExtra(EXTRA_TITLE)?.trim().orEmpty().ifEmpty { getString(R.string.player_default_title) }
         currentExt = intent.getStringExtra(EXTRA_EXT)?.trim().orEmpty()
         mode = intent.getStringExtra(EXTRA_MODE)?.trim().orEmpty().ifEmpty { MODE_LIVE }
         currentChannelId = intent.getStringExtra(EXTRA_CHANNEL_ID)?.trim().orEmpty()
@@ -288,17 +335,19 @@ class TvPlayerActivity : Activity() {
         tvTitle.text = currentTitle
         setSubtitleText(subtitle)
         tvBadge.text = when (mode) {
-            MODE_LIVE -> "LIVE"
-            MODE_SERIES -> "SERIES"
-            else -> currentExt.uppercase(Locale.US).ifEmpty { "MOVIE" }
+            MODE_LIVE -> getString(R.string.badge_live)
+            MODE_SERIES -> getString(R.string.badge_series)
+            else -> currentExt.uppercase(Locale.US).ifEmpty { getString(R.string.badge_movie) }
         }
         seekRow.visibility = if (mode == MODE_LIVE) View.GONE else View.VISIBLE
         btnNextEpisode.visibility = if (mode == MODE_SERIES && currentSeriesId.isNotEmpty()) View.VISIBLE else View.GONE
-        tvHint.text = when (mode) {
-            MODE_LIVE -> "OK: Info  •  ▲ ▼: Prev/Next Channel  •  Back: Exit"
-            MODE_SERIES -> "OK: Play/Pause  •  ◄ ►: Seek 10s  •  Next Ep ▸  •  Back: Exit"
-            else -> "OK: Play/Pause  •  ◄ ►: Seek 10s  •  Back: Exit"
-        }
+        tvHint.text = getString(
+            when (mode) {
+                MODE_LIVE -> R.string.hint_player_live
+                MODE_SERIES -> R.string.hint_player_series
+                else -> R.string.hint_player_movie
+            }
+        )
         updatePlayStateLabel()
         showOsd(autoHide = true)
     }
@@ -311,7 +360,9 @@ class TvPlayerActivity : Activity() {
         if (ext.equals("m3u8", ignoreCase = true) || url.endsWith(".m3u8", ignoreCase = true)) {
             builder.setMimeType(MimeTypes.APPLICATION_M3U8)
         }
-        exo.setMediaItem(builder.build())
+        val start = pendingResumeMs
+        pendingResumeMs = 0L
+        if (start > 0L) exo.setMediaItem(builder.build(), start) else exo.setMediaItem(builder.build())
         exo.prepare()
         exo.playWhenReady = true
     }
@@ -392,10 +443,10 @@ class TvPlayerActivity : Activity() {
     private fun updatePlayStateLabel() {
         val exo = player ?: return
         tvState.text = when {
-            exo.playbackState == Player.STATE_BUFFERING -> "◌ Buffering…"
-            mode == MODE_LIVE && (exo.isPlaying || exo.playWhenReady) -> "● LIVE"
-            exo.isPlaying -> "▶ Playing"
-            else -> "❚❚ Paused"
+            exo.playbackState == Player.STATE_BUFFERING -> getString(R.string.state_buffering)
+            mode == MODE_LIVE && (exo.isPlaying || exo.playWhenReady) -> getString(R.string.state_live)
+            exo.isPlaying -> getString(R.string.state_playing)
+            else -> getString(R.string.state_paused)
         }
     }
 
@@ -419,10 +470,45 @@ class TvPlayerActivity : Activity() {
         else String.format(Locale.US, "%02d:%02d", m, s)
     }
 
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent?): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
+            mode == MODE_LIVE && channelListView == null
+        ) {
+            longPressHandled = true
+            showChannelList()
+            return true
+        }
+        return super.onKeyLongPress(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
+            mode == MODE_LIVE && channelListView == null
+        ) {
+            val handled = longPressHandled
+            longPressHandled = false
+            if (!handled && event?.isCanceled != true) {
+                if (!osdVisible) showOsd(autoHide = true) else setOsdVisible(false)
+            }
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (channelListView != null) {
+            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                hideChannelList()
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
+        }
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (!osdVisible) {
+                if (mode == MODE_LIVE) {
+                    // short press handled on key-up, long press opens the category channel list
+                    event?.startTracking()
+                } else if (!osdVisible) {
                     showOsd(autoHide = true)
                 } else if (mode != MODE_LIVE) {
                     togglePlayPause()
@@ -516,6 +602,22 @@ class TvPlayerActivity : Activity() {
         }
     }
 
+    /** Channels ▲/▼ cycles through: favourites (when in favourites mode) or the current category only. */
+    private fun zapCandidates(snap: WizziCatalog.CatalogSnapshot): List<WizziCatalog.LiveChannel> {
+        val all = snap.liveChannels
+        if (FavoritesStore.isZapFavorites(this)) {
+            val ids = FavoritesStore.ids(this)
+            val favs = ids.mapNotNull { id -> all.firstOrNull { it.id == id } }
+            if (favs.size > 1 && favs.any { it.id == currentChannelId }) return favs
+        }
+        val cur = all.firstOrNull { it.id == currentChannelId }
+        if (cur != null && cur.categoryId.isNotEmpty()) {
+            val sameCat = all.filter { it.categoryId == cur.categoryId }
+            if (sameCat.size > 1) return sameCat
+        }
+        return all
+    }
+
     private fun zapLiveChannel(delta: Int) {
         if (currentChannelId.isEmpty()) {
             showOsd(autoHide = true)
@@ -523,26 +625,66 @@ class TvPlayerActivity : Activity() {
         }
         uiScope.launch {
             val snap = WizziCatalog.getSnapshot(this@TvPlayerActivity)
-            val list = snap.liveChannels
+            val list = zapCandidates(snap)
             if (list.isEmpty()) return@launch
             val curIdx = list.indexOfFirst { it.id == currentChannelId }.let { if (it < 0) 0 else it }
             val nextIdx = (curIdx + delta + list.size) % list.size
-            val nextCh = list[nextIdx]
-            val creds = ConfigStore.getIptvCredentials(this@TvPlayerActivity) ?: return@launch
-
-            val u = withContext(Dispatchers.IO) { URLEncoder.encode(creds.username, "UTF-8") }
-            val p = withContext(Dispatchers.IO) { URLEncoder.encode(creds.password, "UTF-8") }
-            val newUrl = "${creds.server.trimEnd('/')}/live/$u/$p/${nextCh.id}.ts"
-
-            retriedStream = false
-            currentChannelId = nextCh.id
-            currentTitle = nextCh.name
-            currentUrl = newUrl
-            currentExt = "ts"
-            bindMetadataAndControls(nextCh.categoryName)
-            playStream(newUrl, "ts")
-            loadLiveEpgForChannel(nextCh.id)
+            tuneChannel(list[nextIdx])
         }
+    }
+
+    private suspend fun tuneChannel(nextCh: WizziCatalog.LiveChannel) {
+        val creds = ConfigStore.getIptvCredentials(this) ?: return
+        val u = withContext(Dispatchers.IO) { URLEncoder.encode(creds.username, "UTF-8") }
+        val p = withContext(Dispatchers.IO) { URLEncoder.encode(creds.password, "UTF-8") }
+        val newUrl = "${creds.server.trimEnd('/')}/live/$u/$p/${nextCh.id}.ts"
+
+        retriedStream = false
+        currentChannelId = nextCh.id
+        currentTitle = nextCh.name
+        currentUrl = newUrl
+        currentExt = "ts"
+        ConversationState.setNowPlaying(nextCh.name, MODE_LIVE, nextCh.id, channel = nextCh.name)
+        bindMetadataAndControls(nextCh.categoryName)
+        playStream(newUrl, "ts")
+        loadLiveEpgForChannel(nextCh.id)
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** Long-press OK in live TV: focusable list of the channels in the current category. */
+    private fun showChannelList() {
+        uiScope.launch {
+            val snap = WizziCatalog.getSnapshot(this@TvPlayerActivity)
+            val cur = snap.liveChannels.firstOrNull { it.id == currentChannelId }
+            val list = if (cur != null && cur.categoryId.isNotEmpty()) {
+                snap.liveChannels.filter { it.categoryId == cur.categoryId }
+            } else snap.liveChannels
+            if (list.isEmpty()) return@launch
+            val lv = ListView(this@TvPlayerActivity).apply {
+                setBackgroundColor(0xEE10141D.toInt())
+                divider = null
+                isFocusable = true
+                adapter = ArrayAdapter(
+                    this@TvPlayerActivity, android.R.layout.simple_list_item_1,
+                    list.map { (if (FavoritesStore.isFavorite(this@TvPlayerActivity, it.id)) "\u2605 " else "") + it.name }
+                )
+                setOnItemClickListener { _, _, pos, _ ->
+                    hideChannelList()
+                    uiScope.launch { tuneChannel(list[pos]) }
+                }
+            }
+            channelListView = lv
+            addContentView(lv, FrameLayout.LayoutParams(dp(420), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
+            val idx = list.indexOfFirst { it.id == currentChannelId }.coerceAtLeast(0)
+            lv.setSelection(idx)
+            lv.requestFocus()
+        }
+    }
+
+    private fun hideChannelList() {
+        channelListView?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        channelListView = null
     }
 
     private fun triggerNextSeriesEpisode() {
@@ -550,7 +692,7 @@ class TvPlayerActivity : Activity() {
         uiScope.launch {
             val snap = WizziCatalog.getSnapshot(this@TvPlayerActivity)
             val series = snap.series.firstOrNull { it.id == currentSeriesId } ?: return@launch
-            tvSubtitle.text = "Loading next episode…"
+            tvSubtitle.text = getString(R.string.loading_next_episode)
             tvSubtitle.visibility = View.VISIBLE
             showOsd(autoHide = true)
             val res = XtreamClient.playSeriesEpisode(this@TvPlayerActivity, series, null, null, true)
@@ -563,6 +705,21 @@ class TvPlayerActivity : Activity() {
     companion object {
         private const val TAG = "SmartAssistPlayer"
         private const val AUTO_HIDE_MS = 4000L
+        private const val SAVE_INTERVAL_MS = 10_000L
+
+        @Volatile
+        var isVisible = false
+            private set
+        private var instance: WeakReference<TvPlayerActivity>? = null
+
+        /** Closes the built-in player if it is open ("close this app"). */
+        fun finishCurrent() {
+            val a = instance?.get() ?: return
+            a.runOnUiThread { if (!a.isFinishing) a.finish() }
+        }
+
+        const val EXTRA_WATCH_KEY = "player_watch_key"
+        const val EXTRA_RESUME_MS = "player_resume_ms"
 
         const val MODE_LIVE = "live"
         const val MODE_MOVIE = "movie"

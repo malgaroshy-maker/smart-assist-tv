@@ -11,13 +11,21 @@ import java.util.concurrent.Executors
  */
 object MovieCatalog {
 
+    private val YEAR_RE = Regex("\\((\\d{4})\\)")
+
     data class MovieEntry(
         val id: String,
         val name: String,
         val category: String,
         val verified: Boolean = true,
-        val ext: String = ""
-    )
+        val ext: String = "",
+        val poster: String = "",
+        val rating: String = ""
+    ) {
+        /** Year parsed from a trailing "(2019)" in the title, else "". */
+        val year: String
+            get() = YEAR_RE.find(name)?.groupValues?.get(1).orEmpty()
+    }
 
     @Volatile
     private var cachedCsvMovies: List<MovieEntry>? = null
@@ -38,23 +46,32 @@ object MovieCatalog {
         mergedMovies = null
     }
 
+    /** Drops in-memory lists (onTrimMemory); they are rebuilt from assets / disk cache on demand. */
+    fun trim() {
+        mergedMovies = null
+        cachedCsvMovies = null
+    }
+
     fun getMovies(context: Context): List<MovieEntry> {
         mergedMovies?.let { return it }
         val base = loadCsvMovies(context)
         val extras = WizziCatalog.getCachedVodExtras(context)
         if (extras.isEmpty()) return base
 
-        val extMap = HashMap<String, String>(extras.size)
-        for (ex in extras) {
-            if (ex.ext.isNotEmpty()) extMap[ex.id] = ex.ext
-        }
+        val extById = HashMap<String, WizziCatalog.VodExtra>(extras.size * 2)
+        for (ex in extras) extById[ex.id] = ex
 
         val seenIds = HashSet<String>(base.size * 2)
         val combined = ArrayList<MovieEntry>(base.size + extras.size)
         for (m in base) {
             seenIds.add(m.id)
-            val liveExt = extMap[m.id]
-            combined.add(if (liveExt != null && m.ext.isEmpty()) m.copy(ext = liveExt) else m)
+            val live = extById[m.id]
+            combined.add(
+                if (live != null) m.copy(
+                    ext = if (m.ext.isEmpty()) live.ext else m.ext,
+                    poster = live.icon, rating = live.rating
+                ) else m
+            )
         }
         for (ex in extras) {
             if (seenIds.add(ex.id)) {
@@ -64,7 +81,9 @@ object MovieCatalog {
                         name = ex.name,
                         category = ex.categoryName,
                         verified = false,
-                        ext = ex.ext
+                        ext = ex.ext,
+                        poster = ex.icon,
+                        rating = ex.rating
                     )
                 )
             }

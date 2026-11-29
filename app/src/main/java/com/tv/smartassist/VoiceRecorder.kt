@@ -169,7 +169,7 @@ class VoiceRecorder(private val context: Context) {
                 if (speechDetected) {
                     val silenceDuration = now - lastVoiceTimeMs
                     val speechDuration = now - speechStartTimeMs
-                    if (speechDuration >= MIN_SPEECH_MS && silenceDuration >= TRAILING_SILENCE_MS) {
+                    if (speechDuration >= MIN_SPEECH_MS && silenceDuration >= trailingSilenceFor(speechDuration)) {
                         break
                     }
                 } else if (elapsed >= NO_SPEECH_TIMEOUT_MS) {
@@ -371,6 +371,12 @@ class VoiceRecorder(private val context: Context) {
     }
 
     companion object {
+        /** Adaptive end-of-speech (A4): 400 ms after short commands, 650 ms once speech runs past 1.5 s. */
+        fun trailingSilenceFor(speechMs: Long): Long =
+            if (speechMs > LONG_SPEECH_MS) TRAILING_SILENCE_LONG_MS else TRAILING_SILENCE_MS
+
+        private const val LONG_SPEECH_MS = 1500L
+        private const val TRAILING_SILENCE_LONG_MS = 650L
         private const val TAG = "SmartAssistAudio"
         private const val TARGET_SAMPLE_RATE = 16000
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT

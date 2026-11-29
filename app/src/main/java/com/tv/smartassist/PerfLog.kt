@@ -18,7 +18,7 @@ object PerfLog {
 
     fun append(context: Context, line: String) {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        val entry = "[$ts] $line"
+        val entry = "[$ts] ${Redact.text(line)}"
         synchronized(lock) {
             try {
                 val file = File(context.filesDir, FILE_NAME)

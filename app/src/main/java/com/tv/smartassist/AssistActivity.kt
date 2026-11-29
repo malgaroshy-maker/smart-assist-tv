@@ -31,12 +31,17 @@ class AssistActivity : Activity() {
         controller = AssistantController(this, root) {
             finish()
         }
-        controller?.start()
+        launchFlow()
+    }
+
+    private fun launchFlow() {
+        val test = TestHook.take()
+        if (test != null) controller?.startText(test.first, test.second) else controller?.start()
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        controller?.start()
+        launchFlow()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
@@ -117,9 +119,39 @@
             </intent-filter>
         </service>
 
+        <activity
+            android:name=".ReminderBannerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.SmartAssist.Banner" />
+
+        <activity
+            android:name=".SleepActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.SmartAssist.Player" />
+
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Only holders of DUMP (the adb shell) may send these broadcasts; other apps are blocked. -->
         <receiver
             android:name=".ConfigReceiver"
-            android:exported="true">
+            android:exported="true"
+            android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="com.tv.smartassist.SET_CONFIG" />
                 <action android:name="com.tv.smartassist.DUMP_PERF" />
@@ -129,6 +161,7 @@
                 <action android:name="com.tv.smartassist.GET_EPG" />
                 <action android:name="com.tv.smartassist.FIND_EPG" />
                 <action android:name="com.tv.smartassist.REFRESH_WIZZI" />
+                <action android:name="com.tv.smartassist.TEST_TEXT" />
             </intent-filter>
         </receiver>
     </application>

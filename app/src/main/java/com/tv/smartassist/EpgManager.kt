@@ -175,9 +175,15 @@ object EpgManager {
             val (nowProg, nextProg) = findNowAndNext(map[xmlId].orEmpty())
             when {
                 nowProg != null && nextProg != null ->
-                    "Now: ${nowProg.title} (${formatLocalTime(nowProg.startMs)}–${formatLocalTime(nowProg.stopMs)})  •  Next: ${nextProg.title}"
+                    Lang.str(
+                        context, R.string.guide_quick_now_next, nowProg.title, formatLocalTime(nowProg.startMs),
+                        formatLocalTime(nowProg.stopMs), nextProg.title
+                    )
                 nowProg != null ->
-                    "Now: ${nowProg.title} (${formatLocalTime(nowProg.startMs)}–${formatLocalTime(nowProg.stopMs)})"
+                    Lang.str(
+                        context, R.string.guide_quick_now, nowProg.title, formatLocalTime(nowProg.startMs),
+                        formatLocalTime(nowProg.stopMs)
+                    )
                 else -> ""
             }
         }
@@ -195,18 +201,28 @@ object EpgManager {
             if (nowProg != null || nextProg != null) {
                 val lines = ArrayList<String>(2)
                 if (nowProg != null) {
-                    lines.add("Now (${formatLocalTime(nowProg.startMs)}–${formatLocalTime(nowProg.stopMs)}): ${nowProg.title}")
+                    lines.add(
+                        Lang.str(
+                            context, R.string.guide_now_line,
+                            "${formatLocalTime(nowProg.startMs)}\u2013${formatLocalTime(nowProg.stopMs)}", nowProg.title
+                        )
+                    )
                 }
                 if (nextProg != null) {
-                    lines.add("Next (${formatLocalTime(nextProg.startMs)}–${formatLocalTime(nextProg.stopMs)}): ${nextProg.title}")
+                    lines.add(
+                        Lang.str(
+                            context, R.string.guide_next_line,
+                            "${formatLocalTime(nextProg.startMs)}\u2013${formatLocalTime(nextProg.stopMs)}", nextProg.title
+                        )
+                    )
                 }
                 val spoken = buildString {
                     if (nowProg != null) {
-                        append("On ${ch.name} now: ${nowProg.title} until ${formatLocalTime(nowProg.stopMs)}.")
+                        append(Lang.str(context, R.string.guide_spoken_until, ch.name, nowProg.title, formatLocalTime(nowProg.stopMs)))
                     }
                     if (nextProg != null) {
                         if (isNotEmpty()) append(' ')
-                        append("Next at ${formatLocalTime(nextProg.startMs)}: ${nextProg.title}.")
+                        append(Lang.str(context, R.string.guide_spoken_next_at, formatLocalTime(nextProg.startMs), nextProg.title))
                     }
                 }
                 val headerLine = nowProg?.let { "${it.title} (${formatLocalTime(it.startMs)}–${formatLocalTime(it.stopMs)})" } ?: ""
@@ -215,7 +231,7 @@ object EpgManager {
                     channelName = ch.name,
                     now = nowProg,
                     next = nextProg,
-                    displayTitle = "${ch.name} Guide",
+                    displayTitle = Lang.str(context, R.string.guide_title, ch.name),
                     displayBody = lines.joinToString("\n"),
                     spokenText = spoken,
                     headerLine = headerLine
@@ -235,8 +251,8 @@ object EpgManager {
             now = null,
             next = null,
             displayTitle = ch.name,
-            displayBody = "No MENA schedule available right now for ${ch.name}.",
-            spokenText = "No program schedule is available right now for ${ch.name}.",
+            displayBody = Lang.str(context, R.string.guide_none_body, ch.name),
+            spokenText = Lang.str(context, R.string.guide_none_spoken, ch.name),
             headerLine = ""
         )
     }
@@ -310,6 +326,54 @@ object EpgManager {
             .distinctBy { "${it.second.xmltvId}|${it.second.programme.startMs}" }
             .take(5)
             .map { it.second }
+    }
+
+    private val matchTitleRegex = Regex("(?i)(\\sv\\s|\\svs\\.?\\s|\\sx\\s|\\s-\\s|\\u2013|\\sضد\\s)")
+
+    /**
+     * Daily sports digest: matches on beIN / AD Sports / Libya Sport from now until 06:00 tomorrow
+     * (or the end of today when asked before 18:00), soonest first.
+     */
+    suspend fun sportsTonight(context: Context, limit: Int = 10): List<MatchSearchHit> = withContext(Dispatchers.IO) {
+        val qa = ensureQaLoaded(context)
+        val ae = ensureAeLoaded(context)
+        val snap = WizziCatalog.getSnapshot(context)
+        val xmlToWizzi = HashMap<String, WizziCatalog.LiveChannel>()
+        for (ch in snap.liveChannels) {
+            val (xmlId, _) = mapWizziToXmltvId(ch) ?: continue
+            val existing = xmlToWizzi[xmlId]
+            if (existing == null || (!existing.is4k && ch.is4k)) xmlToWizzi[xmlId] = ch
+        }
+        val cal = java.util.Calendar.getInstance()
+        val nowMs = cal.timeInMillis
+        cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 6)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        val endMs = cal.timeInMillis
+        val out = ArrayList<MatchSearchHit>()
+        val seen = HashSet<String>()
+        fun scan(map: Map<String, List<Programme>>) {
+            for ((xmlId, progs) in map) {
+                val sportsChannel = xmlId.contains("SPORT", ignoreCase = true) || xmlId.contains("AD.Sports") ||
+                    xmlId.contains("Libya.Sport")
+                if (!sportsChannel || xmlId.contains("NEWS", ignoreCase = true)) continue
+                for (p in progs) {
+                    if (p.stopMs <= nowMs || p.startMs > endMs) continue
+                    if (!matchTitleRegex.containsMatchIn(p.title)) continue
+                    if (!seen.add(TextNorm.normalize(p.title, expandAliases = false))) continue
+                    val wizziCh = xmlToWizzi[xmlId]
+                    out.add(
+                        MatchSearchHit(
+                            wizziCh, xmlId, wizziCh?.name ?: xmlId.removeSuffix(".qa").removeSuffix(".ae"), p,
+                            nowMs in p.startMs until p.stopMs
+                        )
+                    )
+                }
+            }
+        }
+        scan(qa)
+        scan(ae)
+        out.sortedWith(compareBy({ it.programme.startMs }, { it.displayChannelName })).take(limit)
     }
 
     fun formatLocalTime(epochMs: Long): String {

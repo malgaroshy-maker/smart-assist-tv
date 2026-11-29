@@ -24,7 +24,10 @@ object TvActionExecutor {
     data class ExecutionResult(
         val success: Boolean,
         val statusLabel: String,
-        val speakError: String? = null
+        val speakError: String? = null,
+        /** When set the overlay shows these rows (e.g. several HDMI inputs) instead of dismissing. */
+        val picker: List<PickerItem>? = null,
+        val pickerTitle: String = ""
     )
 
     private const val PKG_SMARTTUBE = "org.smarttube.stable"
@@ -35,8 +38,7 @@ object TvActionExecutor {
         "com.spocky.projengmenu",
         "com.google.android.tvlauncher",
         "com.realtek.leanbacklauncher.partnercustomizer",
-        "com.android.systemui",
-        "com.tv.smartassist"
+        "com.android.systemui"
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -55,7 +57,7 @@ object TvActionExecutor {
             "switch_input" -> switchInput(context, decision.param)
             "navigate_tv" -> navigateTv(context, decision.param)
             "open_settings" -> openSettings(context, decision.param)
-            else -> ExecutionResult(true, decision.reply.ifEmpty { "Done" })
+            else -> ExecutionResult(true, decision.reply.ifEmpty { Lang.str(context, R.string.done) })
         }
     }
 
@@ -68,21 +70,21 @@ object TvActionExecutor {
         if (resolved == null) {
             return ExecutionResult(
                 success = false,
-                statusLabel = "App not found: $pkgOrName",
-                speakError = "I couldn't find that app on your TV."
+                statusLabel = Lang.str(context, R.string.app_not_found_status, pkgOrName),
+                speakError = Lang.str(context, R.string.app_not_found_speak)
             )
         }
         val intent = AppCatalog.buildLaunchIntent(context, resolved.packageName)
             ?: return ExecutionResult(
                 success = false,
-                statusLabel = "Cannot launch ${resolved.label}",
-                speakError = "Unable to launch ${resolved.label}."
+                statusLabel = Lang.str(context, R.string.cannot_launch_status, resolved.label),
+                speakError = Lang.str(context, R.string.cannot_launch_speak, resolved.label)
             )
         return try {
             context.startActivity(intent)
-            ExecutionResult(true, "Opening ${resolved.label}")
+            ExecutionResult(true, Lang.str(context, R.string.opening_app, resolved.label))
         } catch (_: Exception) {
-            ExecutionResult(false, "Failed to open ${resolved.label}", "Failed to open ${resolved.label}.")
+            ExecutionResult(false, Lang.str(context, R.string.open_failed, resolved.label), Lang.str(context, R.string.open_failed, resolved.label))
         }
     }
 
@@ -94,15 +96,24 @@ object TvActionExecutor {
     ): ExecutionResult {
         val appCtx = context.applicationContext
         val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val own = appCtx.packageName
+        val closeCurrent = pkgOrName.isBlank() || pkgOrName.equals("current", ignoreCase = true)
+
+        // "Close this app" while the built-in player is on screen closes the player itself (A3)
+        if (closeCurrent && TvPlayerActivity.isVisible) {
+            TvPlayerActivity.finishCurrent()
+            return ExecutionResult(true, Lang.str(context, R.string.closing_player))
+        }
         val foregroundPkg = getRecentForegroundPackage(appCtx)
 
         if (param.equals("all", ignoreCase = true)) {
+            TvPlayerActivity.finishCurrent()
             goHome(appCtx)
             val targets = installedApps
                 .map { it.packageName }
-                .filter { it !in LAUNCHER_PACKAGES }
+                .filter { it !in LAUNCHER_PACKAGES && it != own }
             scheduleKills(am, targets)
-            return ExecutionResult(true, "Closing background apps")
+            return ExecutionResult(true, Lang.str(context, R.string.closing_bg))
         }
 
         val targetPkg: String?
@@ -112,7 +123,7 @@ object TvActionExecutor {
             targetPkg = foregroundPkg
             targetLabel = installedApps.firstOrNull { it.packageName == targetPkg }?.label
                 ?: targetPkg
-                ?: "current app"
+                ?: Lang.str(context, R.string.current_app_label)
         } else {
             val resolved = AppCatalog.resolveApp(installedApps, pkgOrName)
             targetPkg = resolved?.packageName
@@ -121,7 +132,11 @@ object TvActionExecutor {
 
         if (targetPkg.isNullOrBlank()) {
             goHome(appCtx)
-            return ExecutionResult(true, "Returning Home")
+            return ExecutionResult(true, Lang.str(context, R.string.returning_home))
+        }
+        if (targetPkg == own) {
+            TvPlayerActivity.finishCurrent()
+            return ExecutionResult(true, Lang.str(context, R.string.closing_player))
         }
 
         if (targetPkg == foregroundPkg || pkgOrName.equals("current", ignoreCase = true)) {
@@ -129,7 +144,7 @@ object TvActionExecutor {
         }
 
         scheduleKills(am, listOf(targetPkg))
-        return ExecutionResult(true, "Closing $targetLabel")
+        return ExecutionResult(true, Lang.str(context, R.string.closing_app, targetLabel))
     }
 
     private fun scheduleKills(am: ActivityManager, packages: List<String>) {
@@ -157,8 +172,10 @@ object TvActionExecutor {
             var lastPkg: String? = null
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
+                val isOverlay = event.packageName == context.packageName &&
+                    event.className?.endsWith(".AssistActivity") == true
                 if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED &&
-                    event.packageName !in LAUNCHER_PACKAGES
+                    event.packageName !in LAUNCHER_PACKAGES && !isOverlay
                 ) {
                     lastPkg = event.packageName
                 }
@@ -197,8 +214,8 @@ object TvActionExecutor {
             hasYouTube -> PKG_YOUTUBE
             else -> return ExecutionResult(
                 false,
-                "No YouTube/SmartTube app found",
-                "Neither SmartTube nor YouTube is installed."
+                Lang.str(context, R.string.no_ytb_status),
+                Lang.str(context, R.string.no_ytb_speak)
             )
         }
 
@@ -230,7 +247,7 @@ object TvActionExecutor {
                 if (intent.resolveActivity(context.packageManager) != null) {
                     context.startActivity(intent)
                     val label = if (targetPkg == PKG_SMARTTUBE) "SmartTube" else "YouTube"
-                    return ExecutionResult(true, "Searching $label: $query")
+                    return ExecutionResult(true, Lang.str(context, R.string.searching_app, label, query))
                 }
             } catch (_: Exception) {
             }
@@ -247,28 +264,28 @@ object TvActionExecutor {
         return when {
             p == "up" || p == "raise" -> {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, flags)
-                ExecutionResult(true, "Volume up")
+                ExecutionResult(true, Lang.str(context, R.string.vol_up))
             }
             p == "down" || p == "lower" -> {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, flags)
-                ExecutionResult(true, "Volume down")
+                ExecutionResult(true, Lang.str(context, R.string.vol_down))
             }
             p == "mute" -> {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, flags)
-                ExecutionResult(true, "Muted")
+                ExecutionResult(true, Lang.str(context, R.string.vol_muted))
             }
             p == "unmute" -> {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, flags)
-                ExecutionResult(true, "Unmuted")
+                ExecutionResult(true, Lang.str(context, R.string.vol_unmuted))
             }
             p.startsWith("set:") -> {
                 val pct = p.removePrefix("set:").toIntOrNull()?.coerceIn(0, 100) ?: 30
                 val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 val target = ((pct / 100.0) * max).toInt().coerceIn(0, max)
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, target, flags)
-                ExecutionResult(true, "Volume set to $pct%")
+                ExecutionResult(true, Lang.str(context, R.string.vol_set, pct))
             }
-            else -> ExecutionResult(false, "Unknown volume command")
+            else -> ExecutionResult(false, Lang.str(context, R.string.vol_unknown))
         }
     }
 
@@ -279,16 +296,17 @@ object TvActionExecutor {
             "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
             "previous", "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
             "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
-            else -> return ExecutionResult(false, "Unknown media command")
+            else -> return ExecutionResult(false, Lang.str(context, R.string.media_unknown))
         }
         val now = SystemClock.uptimeMillis()
         am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
         am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
-        return ExecutionResult(true, "Media: $param")
+        return ExecutionResult(true, Lang.str(context, R.string.media_label, param))
     }
 
     private fun switchInput(context: Context, param: String): ExecutionResult {
         val p = param.lowercase().trim()
+        if (p == "auto" || p == "working" || p == "active") return switchToWorkingHdmi(context)
         val projActivity = when (p) {
             "hdmi1", "hdmi 1" -> "com.spocky.projengmenu.ui.guidedActions.activities.input.SourceHDMI1Activity"
             "hdmi2", "hdmi 2" -> "com.spocky.projengmenu.ui.guidedActions.activities.input.SourceHDMI2Activity"
@@ -306,7 +324,7 @@ object TvActionExecutor {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
-                return ExecutionResult(true, "Switching to ${p.uppercase()}")
+                return ExecutionResult(true, Lang.str(context, R.string.switching_to, p.uppercase()))
             } catch (_: Exception) {
             }
         }
@@ -314,18 +332,36 @@ object TvActionExecutor {
         val liveTvIntent = AppCatalog.buildLaunchIntent(context, "com.apps.livetv")
         if (liveTvIntent != null) {
             context.startActivity(liveTvIntent)
-            return ExecutionResult(true, "Opening Live TV")
+            return ExecutionResult(true, Lang.str(context, R.string.opening_livetv))
         }
 
-        return ExecutionResult(false, "Input switch unavailable", "Could not switch to $param.")
+        return ExecutionResult(false, Lang.str(context, R.string.input_unavail_status), Lang.str(context, R.string.input_unavail_speak, param))
+    }
+
+    /** B6: switch to the HDMI input that has a signal; several -> let the user pick from a list. */
+    private fun switchToWorkingHdmi(context: Context): ExecutionResult {
+        val inputs = HdmiDetector.connectedInputs(context)
+        fun launch(i: HdmiDetector.Input): ExecutionResult =
+            if (HdmiDetector.launch(context, i.id)) ExecutionResult(true, Lang.str(context, R.string.switching_to, i.label))
+            else ExecutionResult(false, Lang.str(context, R.string.input_unavail_status), Lang.str(context, R.string.input_unavail_speak, i.label))
+        return when (inputs.size) {
+            0 -> ExecutionResult(false, Lang.str(context, R.string.hdmi_none_status), Lang.str(context, R.string.hdmi_none_speak))
+            1 -> launch(inputs[0])
+            else -> ExecutionResult(
+                success = true,
+                statusLabel = Lang.str(context, R.string.hdmi_pick_title),
+                picker = inputs.map { i -> PickerItem(title = i.label, subtitle = i.id) { launch(i) } },
+                pickerTitle = Lang.str(context, R.string.hdmi_pick_title)
+            )
+        }
     }
 
     private fun navigateTv(context: Context, param: String): ExecutionResult {
         if (param.lowercase().trim() == "home") {
             goHome(context)
-            return ExecutionResult(true, "Going Home")
+            return ExecutionResult(true, Lang.str(context, R.string.going_home))
         }
-        return ExecutionResult(true, "Done")
+        return ExecutionResult(true, Lang.str(context, R.string.done))
     }
 
     private fun openSettings(context: Context, param: String): ExecutionResult {
@@ -340,11 +376,11 @@ object TvActionExecutor {
         return try {
             val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-            ExecutionResult(true, "Opening ${param.ifEmpty { "Settings" }}")
+            ExecutionResult(true, Lang.str(context, R.string.opening_app, param.ifEmpty { "Settings" }))
         } catch (_: Exception) {
             val fallback = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(fallback)
-            ExecutionResult(true, "Opening Settings")
+            ExecutionResult(true, Lang.str(context, R.string.opening_app, "Settings"))
         }
     }
 }

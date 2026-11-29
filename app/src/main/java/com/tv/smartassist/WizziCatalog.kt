@@ -1,23 +1,27 @@
 package com.tv.smartassist
 
 import android.content.Context
+import android.util.JsonReader
+import android.util.JsonToken
+import android.util.JsonWriter
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 /**
- * Dynamic catalog manager for Wizzi IPTV (`wizzitv.ly`):
- * - Syncs Live TV (categories & channels), Series (categories & shows), and extra VOD movies.
- * - Persists a compact cache in `filesDir/wizzi_cache.json` for zero-delay startup lookup.
- * - Tracks per-series episode watch progress in `SharedPreferences` for automatic resume / "next episode".
+ * Dynamic catalog manager for Wizzi IPTV (`wizzitv.ly`).
+ * - Live TV, Series and VOD extras are each fetched, parsed (streaming) and cached on their own
+ *   (`wizzi_live.json`, `wizzi_series.json`, `wizzi_vod.json`), so one timeout never throws the rest away.
+ * - Kept compact in memory (no plots, interned ids, packed poster URLs) and dropped on onTrimMemory;
+ *   it reloads from the disk cache when needed.
  */
 object WizziCatalog {
 
@@ -27,7 +31,8 @@ object WizziCatalog {
         val categoryId: String,
         val categoryName: String,
         val hasEpg: Boolean,
-        val is4k: Boolean
+        val is4k: Boolean,
+        val icon: String = ""
     )
 
     data class SeriesEntry(
@@ -37,14 +42,17 @@ object WizziCatalog {
         val categoryName: String,
         val year: String,
         val plot: String,
-        val rating: String
+        val rating: String,
+        val cover: String = ""
     )
 
     data class VodExtra(
         val id: String,
         val name: String,
         val categoryName: String,
-        val ext: String
+        val ext: String,
+        val icon: String = "",
+        val rating: String = ""
     )
 
     data class SeriesProgress(
@@ -65,13 +73,17 @@ object WizziCatalog {
     )
 
     private const val TAG = "SmartAssistWizzi"
-    private const val CACHE_FILE = "wizzi_cache.json"
+    private const val FILE_LIVE = "wizzi_live.json"
+    private const val FILE_SERIES = "wizzi_series.json"
+    private const val FILE_VOD = "wizzi_vod.json"
+    private const val LEGACY_CACHE_FILE = "wizzi_cache.json"
     private const val PREFS_PROGRESS = "smart_assist_series_progress"
     private const val KEY_LAST_SERIES_ID = "__last_series_id__"
     private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
 
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val syncMutex = Mutex()
+    private val stateLock = Any()
 
     @Volatile
     private var snapshot: CatalogSnapshot? = null
@@ -79,13 +91,18 @@ object WizziCatalog {
     fun warmUp(context: Context) {
         val appCtx = context.applicationContext
         bgExecutor.execute {
-            val loaded = loadDiskCache(appCtx)
-            val file = File(appCtx.filesDir, CACHE_FILE)
-            val stale = !file.exists() || (System.currentTimeMillis() - file.lastModified()) > CACHE_TTL_MS
-            if (loaded == null || stale) {
-                syncFromServerBlocking(appCtx)
+            loadDiskCache(appCtx)
+            for (section in listOf(FILE_LIVE, FILE_SERIES, FILE_VOD)) {
+                val f = File(appCtx.filesDir, section)
+                val stale = !f.exists() || (System.currentTimeMillis() - f.lastModified()) > CACHE_TTL_MS
+                if (stale) syncSection(appCtx, section)
             }
         }
+    }
+
+    /** Drops the in-memory catalog (onTrimMemory); the disk cache reloads it on next use. */
+    fun trim() {
+        synchronized(stateLock) { snapshot = null }
     }
 
     suspend fun getSnapshot(context: Context): CatalogSnapshot = withContext(Dispatchers.IO) {
@@ -93,14 +110,14 @@ object WizziCatalog {
         loadDiskCache(context)?.let { return@withContext it }
         syncMutex.withLock {
             snapshot?.let { return@withLock it }
-            syncFromServerBlocking(context)
+            syncAllBlocking(context)
             snapshot ?: emptySnapshot()
         }
     }
 
     suspend fun refreshNow(context: Context): CatalogSnapshot = withContext(Dispatchers.IO) {
         syncMutex.withLock {
-            syncFromServerBlocking(context)
+            syncAllBlocking(context)
             MovieCatalog.invalidateExtraMerge()
             snapshot ?: loadDiskCache(context) ?: emptySnapshot()
         }
@@ -217,7 +234,7 @@ object WizziCatalog {
         if (data.series.isEmpty()) return emptyList()
         val filtered = filterSeriesByCriteria(data.series, criteria)
         val pool = if (filtered.isNotEmpty()) filtered else data.series
-        return pool.shuffled().take(count.coerceIn(1, 5))
+        return pool.shuffled().take(count.coerceIn(1, 6))
     }
 
     suspend fun buildSeriesPromptSlice(
@@ -230,11 +247,7 @@ object WizziCatalog {
         val filtered = filterSeriesByCriteria(data.series, criteria)
         val pool = if (filtered.size >= 8) filtered else data.series
         val sampled = if (pool.size <= maxItems) pool else pool.shuffled().take(maxItems)
-        return sampled.joinToString("\n") { s ->
-            val shortPlot = s.plot.replace('\n', ' ').trim().take(75)
-            if (shortPlot.isNotEmpty()) "${s.id}|${s.name}|${s.categoryName}|$shortPlot"
-            else "${s.id}|${s.name}|${s.categoryName}"
-        }
+        return sampled.joinToString("\n") { s -> "${s.id}|${s.name}|${s.categoryName}" }
     }
 
     suspend fun browseWizzi(
@@ -249,14 +262,14 @@ object WizziCatalog {
             "series" -> {
                 val filtered = filterSeriesByCriteria(data.series, query)
                 if (filtered.isEmpty() || norm.isEmpty()) {
-                    val catSummary = data.seriesCategories.joinToString("\n") { (_, cname) ->
+                    val catSummary = data.seriesCategories.map { (_, cname) ->
                         val cnt = data.series.count { it.categoryName == cname }
                         "• $cname ($cnt)"
                     }
-                    "Series Categories (${data.series.size} total)" to catSummary.lines()
+                    Lang.str(context, R.string.browse_series_cats, data.series.size) to catSummary
                 } else {
                     val sample = filtered.take(8).map { "• ${it.name} [${it.categoryName}]" }
-                    "Series (${filtered.size} matches)" to sample
+                    Lang.str(context, R.string.browse_series_matches, filtered.size) to sample
                 }
             }
 
@@ -273,7 +286,7 @@ object WizziCatalog {
                 } else emptyList()
                 val sample = (if (filtered.isNotEmpty()) filtered else movies.shuffled()).take(8)
                     .map { "• ${it.name} [${it.category}]" }
-                "Wizzi Movies (${movies.size} total)" to sample
+                Lang.str(context, R.string.browse_movies_title, movies.size) to sample
             }
 
             else -> {
@@ -291,13 +304,13 @@ object WizziCatalog {
                         val cnt = data.liveChannels.count { it.categoryName == cname }
                         "• $cname ($cnt)"
                     }
-                    "Live TV Categories (${data.liveChannels.size} channels)" to catLines
+                    Lang.str(context, R.string.browse_live_cats, data.liveChannels.size) to catLines
                 } else {
                     val sample = matchedChannels.take(10).map { ch ->
                         val epgMark = if (ch.hasEpg) " [EPG]" else ""
                         "• ${ch.name}$epgMark"
                     }
-                    "Live Channels (${matchedChannels.size} matches)" to sample
+                    Lang.str(context, R.string.browse_live_matches, matchedChannels.size) to sample
                 }
             }
         }
@@ -332,49 +345,31 @@ object WizziCatalog {
         val qTokens = norm.split(' ').filter { it.length >= 3 }
         if (qTokens.isEmpty()) return emptyList()
         return all.filter { s ->
-            val blob = TextNorm.normalize("${s.name} ${s.categoryName} ${s.plot}")
+            val blob = TextNorm.normalize("${s.name} ${s.categoryName}")
             qTokens.any { blob.contains(it) }
         }
     }
 
-    fun saveProgress(
-        context: Context,
-        seriesId: String,
-        seriesName: String,
-        season: Int,
-        episodeNum: Int,
-        episodeId: String,
-        ext: String
-    ) {
-        val obj = JSONObject().apply {
-            put("seriesId", seriesId)
-            put("seriesName", seriesName)
-            put("season", season)
-            put("episodeNum", episodeNum)
-            put("episodeId", episodeId)
-            put("ext", ext)
-        }
-        context.getSharedPreferences(PREFS_PROGRESS, Context.MODE_PRIVATE)
-            .edit()
-            .putString("s_$seriesId", obj.toString())
-            .putString(KEY_LAST_SERIES_ID, seriesId)
-            .apply()
-    }
+    // ---- last watched (backed by WatchStore, with legacy SharedPreferences fallback) ----
 
     fun getProgress(context: Context, seriesId: String): SeriesProgress? {
+        WatchStore.lastForSeries(context, seriesId)?.let { return it.toProgress() }
         val raw = context.getSharedPreferences(PREFS_PROGRESS, Context.MODE_PRIVATE)
             .getString("s_$seriesId", null) ?: return null
-        return parseProgress(raw)
+        return parseLegacyProgress(raw)
     }
 
     fun getLastWatchedSeries(context: Context): SeriesProgress? {
+        WatchStore.lastEpisode(context)?.let { return it.toProgress() }
         val prefs = context.getSharedPreferences(PREFS_PROGRESS, Context.MODE_PRIVATE)
         val lastId = prefs.getString(KEY_LAST_SERIES_ID, null) ?: return null
         val raw = prefs.getString("s_$lastId", null) ?: return null
-        return parseProgress(raw)
+        return parseLegacyProgress(raw)
     }
 
-    private fun parseProgress(raw: String): SeriesProgress? {
+    private fun WatchStore.Entry.toProgress() = SeriesProgress(seriesId, seriesName, season, episode, itemId, ext)
+
+    private fun parseLegacyProgress(raw: String): SeriesProgress? {
         return try {
             val o = JSONObject(raw)
             SeriesProgress(
@@ -390,255 +385,340 @@ object WizziCatalog {
         }
     }
 
-    private fun syncFromServerBlocking(context: Context): Boolean {
-        val creds = ConfigStore.getIptvCredentials(context) ?: return false
+    // ---- sync (per section) ----
+
+    private fun syncAllBlocking(context: Context) {
+        for (section in listOf(FILE_LIVE, FILE_SERIES, FILE_VOD)) syncSection(context, section)
+    }
+
+    private fun apiBase(context: Context): String? {
+        val creds = ConfigStore.getIptvCredentials(context) ?: return null
+        val u = URLEncoder.encode(creds.username, "UTF-8")
+        val p = URLEncoder.encode(creds.password, "UTF-8")
+        return "${creds.server.trimEnd('/')}/player_api.php?username=$u&password=$p"
+    }
+
+    private fun syncSection(context: Context, section: String): Boolean {
+        val base = apiBase(context) ?: return false
         return try {
-            val u = URLEncoder.encode(creds.username, "UTF-8")
-            val p = URLEncoder.encode(creds.password, "UTF-8")
-            val base = "${creds.server.trimEnd('/')}/player_api.php?username=$u&password=$p"
-
-            val liveCatsJson = fetchArray("$base&action=get_live_categories") ?: JSONArray()
-            val liveStreamsJson = fetchArray("$base&action=get_live_streams") ?: JSONArray()
-            val seriesCatsJson = fetchArray("$base&action=get_series_categories") ?: JSONArray()
-            val seriesJson = fetchArray("$base&action=get_series") ?: JSONArray()
-            val vodCatsJson = fetchArray("$base&action=get_vod_categories") ?: JSONArray()
-            val vodStreamsJson = fetchArray("$base&action=get_vod_streams") ?: JSONArray()
-
-            val liveCatMap = LinkedHashMap<String, String>()
-            val liveCategories = ArrayList<Pair<String, String>>(liveCatsJson.length())
-            for (i in 0 until liveCatsJson.length()) {
-                val obj = liveCatsJson.optJSONObject(i) ?: continue
-                val id = obj.optString("category_id", "").trim()
-                val name = obj.optString("category_name", "").trim()
-                if (id.isNotEmpty() && name.isNotEmpty()) {
-                    liveCatMap[id] = name
-                    liveCategories.add(id to name)
-                }
+            when (section) {
+                FILE_LIVE -> syncLive(context, base)
+                FILE_SERIES -> syncSeries(context, base)
+                else -> syncVod(context, base)
             }
-
-            val liveChannels = ArrayList<LiveChannel>(liveStreamsJson.length())
-            for (i in 0 until liveStreamsJson.length()) {
-                val obj = liveStreamsJson.optJSONObject(i) ?: continue
-                val id = obj.opt("stream_id")?.toString()?.trim().orEmpty()
-                val name = obj.optString("name", "").trim()
-                val catId = obj.optString("category_id", "").trim()
-                val epgId = obj.optString("epg_channel_id", "").trim()
-                if (id.isNotEmpty() && name.isNotEmpty()) {
-                    liveChannels.add(
-                        LiveChannel(
-                            id = id,
-                            name = name,
-                            categoryId = catId,
-                            categoryName = liveCatMap[catId] ?: "",
-                            hasEpg = epgId.isNotEmpty() && epgId != "null",
-                            is4k = name.contains("4K", ignoreCase = true) ||
-                                (liveCatMap[catId]?.contains("4K", ignoreCase = true) == true)
-                        )
-                    )
-                }
-            }
-
-            val seriesCatMap = LinkedHashMap<String, String>()
-            val seriesCategories = ArrayList<Pair<String, String>>(seriesCatsJson.length())
-            for (i in 0 until seriesCatsJson.length()) {
-                val obj = seriesCatsJson.optJSONObject(i) ?: continue
-                val id = obj.optString("category_id", "").trim()
-                val name = obj.optString("category_name", "").trim()
-                if (id.isNotEmpty() && name.isNotEmpty()) {
-                    seriesCatMap[id] = name
-                    seriesCategories.add(id to name)
-                }
-            }
-
-            val seriesList = ArrayList<SeriesEntry>(seriesJson.length())
-            for (i in 0 until seriesJson.length()) {
-                val obj = seriesJson.optJSONObject(i) ?: continue
-                val id = obj.opt("series_id")?.toString()?.trim().orEmpty()
-                val name = obj.optString("name", "").trim()
-                val catId = obj.optString("category_id", "").trim()
-                if (id.isNotEmpty() && name.isNotEmpty()) {
-                    val plotRaw = obj.optString("plot", "")
-                    val plot = if (plotRaw == "null") "" else plotRaw.take(120)
-                    seriesList.add(
-                        SeriesEntry(
-                            id = id,
-                            name = name,
-                            categoryId = catId,
-                            categoryName = seriesCatMap[catId] ?: "",
-                            year = obj.optString("year", "").let { if (it == "null") "" else it },
-                            plot = plot,
-                            rating = obj.optString("rating", "0")
-                        )
-                    )
-                }
-            }
-
-            val vodCatMap = HashMap<String, String>()
-            for (i in 0 until vodCatsJson.length()) {
-                val obj = vodCatsJson.optJSONObject(i) ?: continue
-                vodCatMap[obj.optString("category_id", "")] = obj.optString("category_name", "")
-            }
-
-            val vodExtras = ArrayList<VodExtra>(vodStreamsJson.length())
-            for (i in 0 until vodStreamsJson.length()) {
-                val obj = vodStreamsJson.optJSONObject(i) ?: continue
-                val id = obj.opt("stream_id")?.toString()?.trim().orEmpty()
-                val name = obj.optString("name", "").trim()
-                val catId = obj.optString("category_id", "").trim()
-                val ext = obj.optString("container_extension", "mp4").trim().ifEmpty { "mp4" }
-                if (id.isNotEmpty() && name.isNotEmpty()) {
-                    vodExtras.add(VodExtra(id, name, vodCatMap[catId] ?: "", ext))
-                }
-            }
-
-            val fresh = CatalogSnapshot(liveChannels, liveCategories, seriesList, seriesCategories, vodExtras)
-            snapshot = fresh
-            saveDiskCache(context, fresh)
-            Log.i(
-                TAG,
-                "Synced Wizzi catalog: live=${liveChannels.size}, series=${seriesList.size}, vod=${vodExtras.size}"
-            )
-            true
         } catch (e: Exception) {
-            Log.w(TAG, "Wizzi sync failed: ${e.message}")
+            Log.w(TAG, "Wizzi $section sync failed: ${Redact.text(e.message)}")
             false
         }
     }
 
-    private fun fetchArray(url: String): JSONArray? {
+    private fun fetchCategories(base: String, action: String): Pair<List<Pair<String, String>>, Map<String, String>>? {
+        val cats = ArrayList<Pair<String, String>>()
+        val map = HashMap<String, String>()
+        val ok = streamArray(XtreamClient.catalogClient, "$base&action=$action", setOf("category_id", "category_name")) { o ->
+            val id = o["category_id"].orEmpty().trim().intern()
+            val name = o["category_name"].orEmpty().trim()
+            if (id.isNotEmpty() && name.isNotEmpty()) {
+                cats.add(id to name)
+                map[id] = name
+            }
+        }
+        return if (ok) cats to map else null
+    }
+
+    private fun syncLive(context: Context, base: String): Boolean {
+        val (cats, catMap) = fetchCategories(base, "get_live_categories") ?: return false
+        val list = ArrayList<LiveChannel>(4096)
+        val ok = streamArray(
+            XtreamClient.bigCatalogClient, "$base&action=get_live_streams",
+            setOf("stream_id", "name", "category_id", "epg_channel_id", "stream_icon")
+        ) { o ->
+            val id = o["stream_id"].orEmpty().trim()
+            val name = o["name"].orEmpty().trim()
+            if (id.isEmpty() || name.isEmpty()) return@streamArray
+            val catId = o["category_id"].orEmpty().trim().intern()
+            val epgId = o["epg_channel_id"].orEmpty().trim()
+            val catName = catMap[catId].orEmpty()
+            list.add(
+                LiveChannel(
+                    id = id, name = name, categoryId = catId, categoryName = catName,
+                    hasEpg = epgId.isNotEmpty() && epgId != "null",
+                    is4k = name.contains("4K", ignoreCase = true) || catName.contains("4K", ignoreCase = true),
+                    icon = Posters.pack(o["stream_icon"])
+                )
+            )
+        }
+        if (!ok) return false
+        writeSection(context, FILE_LIVE, cats) { w ->
+            list.forEach { ch ->
+                w.beginObject()
+                w.name("id").value(ch.id); w.name("n").value(ch.name)
+                w.name("cid").value(ch.categoryId); w.name("epg").value(ch.hasEpg)
+                w.name("k4").value(ch.is4k)
+                if (ch.icon.isNotEmpty()) w.name("i").value(ch.icon)
+                w.endObject()
+            }
+        }
+        synchronized(stateLock) {
+            val cur = snapshot ?: emptySnapshot()
+            snapshot = cur.copy(liveChannels = list, liveCategories = cats)
+        }
+        Log.i(TAG, "Synced live: ${list.size} channels")
+        return true
+    }
+
+    private fun syncSeries(context: Context, base: String): Boolean {
+        val (cats, catMap) = fetchCategories(base, "get_series_categories") ?: return false
+        val list = ArrayList<SeriesEntry>(4096)
+        val ok = streamArray(
+            XtreamClient.bigCatalogClient, "$base&action=get_series",
+            setOf("series_id", "name", "category_id", "year", "releaseDate", "rating", "cover")
+        ) { o ->
+            val id = o["series_id"].orEmpty().trim()
+            val name = o["name"].orEmpty().trim()
+            if (id.isEmpty() || name.isEmpty()) return@streamArray
+            val catId = o["category_id"].orEmpty().trim().intern()
+            val year = (o["year"]?.takeIf { it.isNotBlank() && it != "null" } ?: o["releaseDate"].orEmpty()).take(4)
+            list.add(
+                SeriesEntry(
+                    id = id, name = name, categoryId = catId, categoryName = catMap[catId].orEmpty(),
+                    year = year.takeIf { it != "null" }.orEmpty(), plot = "",
+                    rating = cleanRating(o["rating"]), cover = Posters.pack(o["cover"])
+                )
+            )
+        }
+        if (!ok) return false
+        writeSection(context, FILE_SERIES, cats) { w ->
+            list.forEach { s ->
+                w.beginObject()
+                w.name("id").value(s.id); w.name("n").value(s.name); w.name("cid").value(s.categoryId)
+                w.name("y").value(s.year); w.name("r").value(s.rating)
+                if (s.cover.isNotEmpty()) w.name("i").value(s.cover)
+                w.endObject()
+            }
+        }
+        synchronized(stateLock) {
+            val cur = snapshot ?: emptySnapshot()
+            snapshot = cur.copy(series = list, seriesCategories = cats)
+        }
+        Log.i(TAG, "Synced series: ${list.size}")
+        return true
+    }
+
+    private fun syncVod(context: Context, base: String): Boolean {
+        val (cats, catMap) = fetchCategories(base, "get_vod_categories") ?: return false
+        val list = ArrayList<VodExtra>(8192)
+        val ok = streamArray(
+            XtreamClient.bigCatalogClient, "$base&action=get_vod_streams",
+            setOf("stream_id", "name", "category_id", "container_extension", "stream_icon", "rating")
+        ) { o ->
+            val id = o["stream_id"].orEmpty().trim()
+            val name = o["name"].orEmpty().trim()
+            if (id.isEmpty() || name.isEmpty()) return@streamArray
+            val catId = o["category_id"].orEmpty().trim()
+            val ext = (o["container_extension"] ?: "mp4").trim().ifEmpty { "mp4" }.intern()
+            list.add(VodExtra(id, name, catMap[catId].orEmpty(), ext, Posters.pack(o["stream_icon"]), cleanRating(o["rating"])))
+        }
+        if (!ok) return false
+        writeSection(context, FILE_VOD, cats) { w ->
+            list.forEach { v ->
+                w.beginObject()
+                w.name("id").value(v.id); w.name("n").value(v.name); w.name("cn").value(v.categoryName)
+                w.name("x").value(v.ext); w.name("r").value(v.rating)
+                if (v.icon.isNotEmpty()) w.name("i").value(v.icon)
+                w.endObject()
+            }
+        }
+        synchronized(stateLock) {
+            val cur = snapshot ?: emptySnapshot()
+            snapshot = cur.copy(vodExtras = list)
+        }
+        MovieCatalog.invalidateExtraMerge()
+        Log.i(TAG, "Synced vod: ${list.size}")
+        return true
+    }
+
+    private fun cleanRating(raw: String?): String {
+        val r = raw?.trim().orEmpty()
+        return if (r.isEmpty() || r == "null" || r == "0" || r == "0.0" || r == "0.00") "" else r.take(4)
+    }
+
+    /**
+     * Streams a JSON array of flat objects, keeping only [wanted] keys as strings. Returns false on any
+     * HTTP / format error (nothing is partially applied by callers in that case).
+     */
+    private fun streamArray(
+        client: OkHttpClient,
+        url: String,
+        wanted: Set<String>,
+        onItem: (Map<String, String>) -> Unit
+    ): Boolean {
         val req = Request.Builder().url(url).get().build()
-        return XtreamClient.sharedHttpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@use null
-            val body = resp.body?.string().orEmpty().trim()
-            if (!body.startsWith("[")) null else JSONArray(body)
+        return client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                Log.w(TAG, "HTTP ${resp.code} for ${Redact.url(url)}")
+                return@use false
+            }
+            val body = resp.body ?: return@use false
+            JsonReader(body.charStream().buffered(64 * 1024)).use { r ->
+                if (r.peek() != JsonToken.BEGIN_ARRAY) return@use false
+                r.beginArray()
+                while (r.hasNext()) {
+                    if (r.peek() != JsonToken.BEGIN_OBJECT) {
+                        r.skipValue()
+                        continue
+                    }
+                    val m = HashMap<String, String>(8)
+                    r.beginObject()
+                    while (r.hasNext()) {
+                        val key = r.nextName()
+                        if (key in wanted) {
+                            when (r.peek()) {
+                                JsonToken.STRING, JsonToken.NUMBER -> m[key] = r.nextString()
+                                JsonToken.BOOLEAN -> m[key] = r.nextBoolean().toString()
+                                JsonToken.NULL -> r.nextNull()
+                                else -> r.skipValue()
+                            }
+                        } else {
+                            r.skipValue()
+                        }
+                    }
+                    r.endObject()
+                    onItem(m)
+                }
+                r.endArray()
+                true
+            }
         }
     }
 
-    private fun saveDiskCache(context: Context, data: CatalogSnapshot) {
+    private fun writeSection(
+        context: Context,
+        fileName: String,
+        cats: List<Pair<String, String>>,
+        items: (JsonWriter) -> Unit
+    ) {
         try {
-            val root = JSONObject().apply {
-                put("liveCats", JSONArray().apply {
-                    data.liveCategories.forEach { (id, name) ->
-                        put(JSONObject().put("id", id).put("n", name))
-                    }
-                })
-                put("live", JSONArray().apply {
-                    data.liveChannels.forEach { ch ->
-                        put(JSONObject().apply {
-                            put("id", ch.id)
-                            put("n", ch.name)
-                            put("cid", ch.categoryId)
-                            put("cn", ch.categoryName)
-                            put("epg", ch.hasEpg)
-                            put("k4", ch.is4k)
-                        })
-                    }
-                })
-                put("seriesCats", JSONArray().apply {
-                    data.seriesCategories.forEach { (id, name) ->
-                        put(JSONObject().put("id", id).put("n", name))
-                    }
-                })
-                put("series", JSONArray().apply {
-                    data.series.forEach { s ->
-                        put(JSONObject().apply {
-                            put("id", s.id)
-                            put("n", s.name)
-                            put("cid", s.categoryId)
-                            put("cn", s.categoryName)
-                            put("y", s.year)
-                            put("p", s.plot)
-                            put("r", s.rating)
-                        })
-                    }
-                })
-                put("vod", JSONArray().apply {
-                    data.vodExtras.forEach { v ->
-                        put(JSONObject().apply {
-                            put("id", v.id)
-                            put("n", v.name)
-                            put("cn", v.categoryName)
-                            put("ext", v.ext)
-                        })
-                    }
-                })
+            val tmp = File(context.filesDir, "$fileName.tmp")
+            JsonWriter(tmp.bufferedWriter(Charsets.UTF_8)).use { w ->
+                w.beginObject()
+                w.name("cats").beginArray()
+                cats.forEach { (id, n) -> w.beginObject().name("id").value(id).name("n").value(n).endObject() }
+                w.endArray()
+                w.name("items").beginArray()
+                items(w)
+                w.endArray()
+                w.endObject()
             }
-            File(context.filesDir, CACHE_FILE).writeText(root.toString())
+            val dest = File(context.filesDir, fileName)
+            if (!tmp.renameTo(dest)) {
+                dest.delete()
+                tmp.renameTo(dest)
+            }
+            File(context.filesDir, LEGACY_CACHE_FILE).delete()
         } catch (e: Exception) {
-            Log.w(TAG, "Cache save failed: ${e.message}")
+            Log.w(TAG, "Cache save failed ($fileName): ${Redact.text(e.message)}")
         }
     }
+
+    // ---- disk cache ----
 
     private fun loadDiskCache(context: Context): CatalogSnapshot? {
-        return try {
-            val file = File(context.filesDir, CACHE_FILE)
-            if (!file.exists()) return null
-            val root = JSONObject(file.readText())
+        synchronized(stateLock) {
+            snapshot?.let { return it }
+            val liveFile = File(context.filesDir, FILE_LIVE)
+            val seriesFile = File(context.filesDir, FILE_SERIES)
+            val vodFile = File(context.filesDir, FILE_VOD)
+            if (!liveFile.exists() && !seriesFile.exists() && !vodFile.exists()) return null
 
-            val liveCats = ArrayList<Pair<String, String>>()
-            val lcArr = root.optJSONArray("liveCats") ?: JSONArray()
-            for (i in 0 until lcArr.length()) {
-                val o = lcArr.optJSONObject(i) ?: continue
-                liveCats.add(o.optString("id") to o.optString("n"))
-            }
-
+            var liveCats: List<Pair<String, String>> = emptyList()
+            val catNames = HashMap<String, String>()
             val live = ArrayList<LiveChannel>()
-            val lArr = root.optJSONArray("live") ?: JSONArray()
-            for (i in 0 until lArr.length()) {
-                val o = lArr.optJSONObject(i) ?: continue
+            readSection(liveFile, { id, n -> liveCats = liveCats + (id to n); catNames[id] = n }) { o ->
+                val cid = o["cid"].orEmpty().intern()
+                val name = o["n"].orEmpty()
                 live.add(
                     LiveChannel(
-                        id = o.optString("id"),
-                        name = o.optString("n"),
-                        categoryId = o.optString("cid"),
-                        categoryName = o.optString("cn"),
-                        hasEpg = o.optBoolean("epg", false),
-                        is4k = o.optBoolean("k4", false)
+                        o["id"].orEmpty(), name, cid, catNames[cid].orEmpty(),
+                        o["epg"] == "true", o["k4"] == "true", o["i"].orEmpty()
                     )
                 )
             }
 
             val serCats = ArrayList<Pair<String, String>>()
-            val scArr = root.optJSONArray("seriesCats") ?: JSONArray()
-            for (i in 0 until scArr.length()) {
-                val o = scArr.optJSONObject(i) ?: continue
-                serCats.add(o.optString("id") to o.optString("n"))
-            }
-
+            val serNames = HashMap<String, String>()
             val series = ArrayList<SeriesEntry>()
-            val sArr = root.optJSONArray("series") ?: JSONArray()
-            for (i in 0 until sArr.length()) {
-                val o = sArr.optJSONObject(i) ?: continue
+            readSection(seriesFile, { id, n -> serCats.add(id to n); serNames[id] = n }) { o ->
+                val cid = o["cid"].orEmpty().intern()
                 series.add(
                     SeriesEntry(
-                        id = o.optString("id"),
-                        name = o.optString("n"),
-                        categoryId = o.optString("cid"),
-                        categoryName = o.optString("cn"),
-                        year = o.optString("y"),
-                        plot = o.optString("p"),
-                        rating = o.optString("r")
+                        o["id"].orEmpty(), o["n"].orEmpty(), cid, serNames[cid].orEmpty(),
+                        o["y"].orEmpty(), "", o["r"].orEmpty(), o["i"].orEmpty()
                     )
                 )
             }
 
             val vod = ArrayList<VodExtra>()
-            val vArr = root.optJSONArray("vod") ?: JSONArray()
-            for (i in 0 until vArr.length()) {
-                val o = vArr.optJSONObject(i) ?: continue
-                vod.add(
-                    VodExtra(
-                        id = o.optString("id"),
-                        name = o.optString("n"),
-                        categoryName = o.optString("cn"),
-                        ext = o.optString("ext", "mp4")
-                    )
-                )
+            readSection(vodFile, { _, _ -> }) { o ->
+                vod.add(VodExtra(o["id"].orEmpty(), o["n"].orEmpty(), o["cn"].orEmpty(), (o["x"] ?: "mp4").intern(), o["i"].orEmpty(), o["r"].orEmpty()))
             }
 
-            CatalogSnapshot(live, liveCats, series, serCats, vod).also { snapshot = it }
-        } catch (_: Exception) {
-            null
+            val snap = CatalogSnapshot(live, liveCats, series, serCats, vod)
+            snapshot = snap
+            return snap
+        }
+    }
+
+    private fun readSection(file: File, onCat: (String, String) -> Unit, onItem: (Map<String, String>) -> Unit) {
+        if (!file.exists()) return
+        try {
+            JsonReader(file.bufferedReader(Charsets.UTF_8)).use { r ->
+                r.beginObject()
+                while (r.hasNext()) {
+                    when (r.nextName()) {
+                        "cats" -> {
+                            r.beginArray()
+                            while (r.hasNext()) {
+                                var id = ""
+                                var n = ""
+                                r.beginObject()
+                                while (r.hasNext()) {
+                                    when (r.nextName()) {
+                                        "id" -> id = r.nextString().intern()
+                                        "n" -> n = r.nextString()
+                                        else -> r.skipValue()
+                                    }
+                                }
+                                r.endObject()
+                                onCat(id, n)
+                            }
+                            r.endArray()
+                        }
+                        "items" -> {
+                            r.beginArray()
+                            while (r.hasNext()) {
+                                val m = HashMap<String, String>(8)
+                                r.beginObject()
+                                while (r.hasNext()) {
+                                    val k = r.nextName()
+                                    when (r.peek()) {
+                                        JsonToken.STRING, JsonToken.NUMBER -> m[k] = r.nextString()
+                                        JsonToken.BOOLEAN -> m[k] = r.nextBoolean().toString()
+                                        else -> r.skipValue()
+                                    }
+                                }
+                                r.endObject()
+                                onItem(m)
+                            }
+                            r.endArray()
+                        }
+                        else -> r.skipValue()
+                    }
+                }
+                r.endObject()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Cache read failed (${file.name}): ${e.message}")
         }
     }
 

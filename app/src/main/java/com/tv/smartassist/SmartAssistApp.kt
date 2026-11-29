@@ -22,6 +22,16 @@ class SmartAssistApp : Application() {
         Handler(Looper.getMainLooper()).post { tts }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Drop heavy in-memory catalogs; they reload from the disk cache on demand (A4)
+        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_BACKGROUND) {
+            WizziCatalog.trim()
+            MovieCatalog.trim()
+            PosterCache.clear()
+        }
+    }
+
     override fun onTerminate() {
         tts.shutdown()
         super.onTerminate()

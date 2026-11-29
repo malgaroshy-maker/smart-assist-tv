@@ -83,6 +83,7 @@ class ConfigReceiver : BroadcastReceiver() {
                 val season = intent.getIntExtra("season", -1).takeIf { it > 0 }
                 val episode = intent.getIntExtra("episode", -1).takeIf { it > 0 }
                 val nextEp = intent.getBooleanExtra("next", false)
+                val latestEp = intent.getBooleanExtra("latest", false)
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
@@ -95,7 +96,7 @@ class ConfigReceiver : BroadcastReceiver() {
                             WizziCatalog.findSeries(appCtx, seriesName)
                         }
                         if (entry != null) {
-                            val res = XtreamClient.playSeriesEpisode(appCtx, entry, season, episode, nextEp)
+                            val res = XtreamClient.playSeriesEpisode(appCtx, entry, season, episode, nextEp, latestEp)
                             Log.i(TAG, "PLAY_SERIES '${entry.name}': ${res.success} - ${res.statusLabel}")
                         } else {
                             Log.w(TAG, "PLAY_SERIES not found: $seriesName")
@@ -150,6 +151,30 @@ class ConfigReceiver : BroadcastReceiver() {
                 }
             }
 
+            ACTION_TEST_TEXT -> {
+                // adb shell am broadcast -a com.tv.smartassist.TEST_TEXT -n com.tv.smartassist/.ConfigReceiver                 //   --es text "when is maghrib" [--es lang ar] [--ez ui true]
+                val text = intent.getStringExtra("text")?.trim().orEmpty()
+                if (text.isEmpty()) return
+                val lang = intent.getStringExtra("lang")?.trim()?.ifEmpty { null }
+                val ui = intent.getBooleanExtra("ui", false)
+                val app = context.applicationContext
+                if (ui) {
+                    TestHook.pending = text to lang
+                    app.startActivity(
+                        Intent(app, AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } else {
+                    // Headless: same decision pipeline, actions execute, speech/UI are only logged.
+                    CoroutineScope(Dispatchers.Main).launch {
+                        try {
+                            AssistantController(app, null) {}.runText(text, lang)
+                        } catch (e: Exception) {
+                            Log.e(AssistantController.TEST_TAG, "TEST_TEXT failed: ${Redact.text(e.message)}")
+                        }
+                    }
+                }
+            }
+
             ACTION_REFRESH_WIZZI -> {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
@@ -173,6 +198,19 @@ class ConfigReceiver : BroadcastReceiver() {
         const val ACTION_GET_EPG = "com.tv.smartassist.GET_EPG"
         const val ACTION_FIND_EPG = "com.tv.smartassist.FIND_EPG"
         const val ACTION_REFRESH_WIZZI = "com.tv.smartassist.REFRESH_WIZZI"
+        const val ACTION_TEST_TEXT = "com.tv.smartassist.TEST_TEXT"
         private const val TAG = "SmartAssistConfig"
+    }
+}
+
+/** One-shot hand-over of a TEST_TEXT command to the overlay (ui=true); keeps AssistActivity free of text extras. */
+object TestHook {
+    @Volatile
+    var pending: Pair<String, String?>? = null
+
+    fun take(): Pair<String, String?>? {
+        val p = pending
+        pending = null
+        return p
     }
 }
