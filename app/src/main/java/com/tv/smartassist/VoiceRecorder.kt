@@ -371,12 +371,12 @@ class VoiceRecorder(private val context: Context) {
     }
 
     companion object {
-        /** Adaptive end-of-speech (A4): 400 ms after short commands, 650 ms once speech runs past 1.5 s. */
+        /** End-of-speech: 1.5 s of silence, so pauses and BLE remote gaps do not cut the sentence. */
         fun trailingSilenceFor(speechMs: Long): Long =
             if (speechMs > LONG_SPEECH_MS) TRAILING_SILENCE_LONG_MS else TRAILING_SILENCE_MS
 
         private const val LONG_SPEECH_MS = 1500L
-        private const val TRAILING_SILENCE_LONG_MS = 650L
+        private const val TRAILING_SILENCE_LONG_MS = 1500L
         private const val TAG = "SmartAssistAudio"
         private const val TARGET_SAMPLE_RATE = 16000
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
@@ -386,9 +386,9 @@ class VoiceRecorder(private val context: Context) {
         private const val PRE_ROLL_FRAMES = 4  // 200ms pre-roll before detected speech
         private const val POST_ROLL_FRAMES = 4 // 200ms post-roll after speech end
         private const val MIN_SPEECH_MS = 260L
-        private const val TRAILING_SILENCE_MS = 400L
-        private const val NO_SPEECH_TIMEOUT_MS = 3400L
-        private const val MAX_RECORD_MS = 10000L
+        private const val TRAILING_SILENCE_MS = 1500L
+        private const val NO_SPEECH_TIMEOUT_MS = 6000L
+        private const val MAX_RECORD_MS = 15000L
         private const val MIN_AUDIBLE_RMS = 42.0
         private const val MIN_FALLBACK_AUDIBLE_RMS = 115.0
     }

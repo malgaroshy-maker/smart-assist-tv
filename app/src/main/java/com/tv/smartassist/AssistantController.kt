@@ -118,6 +118,7 @@ class AssistantController(
     // ---- entry points ----
 
     fun start() {
+        if (isListening) return // a repeated mic press must not restart the recording
         activeJob?.cancel()
         cancelPendingDismiss()
         isFinished = false
