@@ -196,4 +196,8 @@
     <string name="replay_tag">Replay</string>
     <string name="next_not_in_guide">The next match is not in the TV guide yet; it only covers the next 2 days.</string>
     <string name="sleep_set_seconds">The TV will turn off in %1$d seconds.</string>
+    <string name="remind_set_fixture">OK, I will remind you 5 minutes before %2$s on %1$s.</string>
+    <string name="fixtures_none">I could not find upcoming matches for %1$s.</string>
+    <string name="fixtures_next">%1$s next match: %2$s, %3$s.</string>
+    <string name="fixtures_title">Upcoming matches: %1$s</string>
 </resources>

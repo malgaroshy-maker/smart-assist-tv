@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import kotlinx.coroutines.launch
 
 /** Alarm target (not exported): shows the banner / sleep screen when an AlarmManager alarm fires. */
 class ReminderReceiver : BroadcastReceiver() {
@@ -15,8 +16,28 @@ class ReminderReceiver : BroadcastReceiver() {
                 val r = Reminders.get(app, id) ?: return
                 Reminders.remove(app, id)
                 Lang.set(r.lang)
-                val msg = Lang.str(app, R.string.reminder_banner, r.title, r.channelName)
-                showBanner(app, ReminderBannerActivity.KIND_MATCH, msg, r.channelId, r.channelName)
+                if (r.channelId.isNotEmpty()) {
+                    val msg = Lang.str(app, R.string.reminder_banner, r.title, r.channelName)
+                    showBanner(app, ReminderBannerActivity.KIND_MATCH, msg, r.channelId, r.channelName)
+                } else {
+                    // Reminder from the fixtures feed: find the channel in the guide now.
+                    val pending = goAsync()
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                        try {
+                            val team = r.channelName.ifEmpty { r.title }
+                            val hit = try {
+                                EpgManager.searchSchedule(app, team)
+                                    .filter { !it.isReplay && it.channel != null }
+                                    .minByOrNull { kotlin.math.abs(it.programme.startMs - r.kickoffMs) }
+                            } catch (_: Exception) { null }
+                            val chName = hit?.displayChannelName ?: "beIN SPORTS"
+                            val msg = Lang.str(app, R.string.reminder_banner, r.title, chName)
+                            showBanner(app, ReminderBannerActivity.KIND_MATCH, msg, hit?.channel?.id.orEmpty(), chName)
+                        } finally {
+                            pending.finish()
+                        }
+                    }
+                }
             }
 
             Reminders.ACTION_SLEEP_WARN -> {
@@ -25,12 +46,22 @@ class ReminderReceiver : BroadcastReceiver() {
 
             Reminders.ACTION_SLEEP_FIRE -> {
                 Reminders.cancelSleep(app)
-                try {
-                    app.startActivity(
-                        Intent(app, SleepActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                } catch (e: Exception) {
-                    Log.w("SmartAssistRemind", "sleep screen failed: ${e.message}")
+                val pending = goAsync()
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    try {
+                        // Real standby via the TV's local adbd; black screen + mute if that fails.
+                        if (!LocalAdb.standby(app)) {
+                            try {
+                                app.startActivity(
+                                    Intent(app, SleepActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            } catch (e: Exception) {
+                                Log.w("SmartAssistRemind", "sleep screen failed: ${e.message}")
+                            }
+                        }
+                    } finally {
+                        pending.finish()
+                    }
                 }
             }
 

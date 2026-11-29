@@ -189,4 +189,8 @@
     <string name="replay_tag">إعادة</string>
     <string name="next_not_in_guide">المباراة القادمة غير موجودة في دليل القنوات بعد، الدليل يغطي يومين فقط.</string>
     <string name="sleep_set_seconds">سيتم إطفاء التلفزيون بعد %1$d ثانية.</string>
+    <string name="remind_set_fixture">تمام، سأذكرك قبل 5 دقائق من %2$s يوم %1$s.</string>
+    <string name="fixtures_none">لم أجد مباريات قادمة لـ %1$s.</string>
+    <string name="fixtures_next">المباراة القادمة لـ %1$s: %2$s، %3$s.</string>
+    <string name="fixtures_title">المباريات القادمة: %1$s</string>
 </resources>

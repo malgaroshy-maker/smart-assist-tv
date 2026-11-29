@@ -620,7 +620,8 @@ Transcribe speech into "transcript", set "language" ("ar"|"fr"|"en"), pick one "
 - "close_app": Close/kill app(s). Named app -> "package_name"; "close this app"/"exit" -> "package_name"="current"; "close all" -> "param"="all". "reply" empty.
 - "play_live_channel": Watch a live TV channel on Wizzi IPTV (beIN Sports, MBC, Al Jazeera, Al Arabiya, Sky News, Libya, Spacetoon, OSN, etc.) -> clean channel name in "query" (prefer Latin e.g. "beIN Sports 1", "MBC 1", "Al Jazeera"). "param"="hd" ONLY if user asks for HD/normal (default 4K). Highlights/clips/songs or "on SmartTube/YouTube" -> "search_video".
 - "channel_epg": ANY question about what is on a channel, or about a team / match / kickoff time / which channel shows a match ("when does Barcelona play", "متى مباراة برشلونة", "where is the Real Madrid game") -> team/channel/show in "query"; "param"="play" ONLY if user wants to open it now, else "". NEVER use deep_answer for match times.
-- "remind_match": "remind me when <team> plays" -> team in "query" (reminder 5 min before kickoff).
+- "remind_match": "remind me when <team> plays" -> team in "query" in ENGLISH (reminder 5 min before kickoff).
+- "next_match": "when is <team>'s next match", "upcoming matches/fixtures of <team>", "متى مباراة برشلونة القادمة", "مواعيد مباريات الأهلي" -> team name in ENGLISH Latin letters in "query" (e.g. "Barcelona", "Al Ahly", "Real Madrid"). Use this (not channel_epg) whenever the user asks about a team's NEXT/upcoming/future match or fixtures.
 - "sports_today": "what matches are on tonight/today" (digest of beIN / AD Sports games).
 - "play_movie": Watch a movie on Wizzi -> title or "random" in "query".
 - "recommend_movie": Suggest movies -> filters in "query"; "param"="play" ONLY if asked to play immediately, else "list".
@@ -684,7 +685,7 @@ $appCatalogText
     }
 
     val ACTIONS = listOf(
-        "launch_app", "close_app", "play_live_channel", "channel_epg", "remind_match", "sports_today",
+        "launch_app", "close_app", "play_live_channel", "channel_epg", "remind_match", "next_match", "sports_today",
         "play_movie", "recommend_movie", "play_series", "series_info", "recommend_series",
         "continue_watching", "favorites", "pick_item", "browse_wizzi", "search_video", "control_volume",
         "media_control", "switch_input", "sleep_timer", "prayer_times", "weather", "navigate_tv",

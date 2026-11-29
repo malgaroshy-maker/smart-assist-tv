@@ -269,6 +269,7 @@ class AssistantController(
             "play_live_channel" -> handleLiveChannelAction(decision)
             "channel_epg" -> handleEpgAction(decision)
             "remind_match" -> handleRemindMatch(decision)
+            "next_match" -> handleNextMatch(decision)
             "sports_today" -> handleSportsToday(decision)
             "play_movie", "recommend_movie" -> handleMovieAction(decision, apiKey)
             "play_series" -> handlePlaySeriesAction(decision)
@@ -412,6 +413,30 @@ class AssistantController(
         setStatus(s(R.string.checking_guide, query))
         val now = System.currentTimeMillis()
         val hits = EpgManager.searchSchedule(context, query)
+        // The fixtures feed is the source of truth for WHEN the team really plays; the guide only adds the channel.
+        // (A guide listing whose original airing is outside the 2-day window would otherwise look "live".)
+        val realNext = FixturesClient.upcoming(query, 3)?.fixtures?.firstOrNull { it.startMs > now - 2 * 60 * 60_000L }
+        if (realNext != null) {
+            val onTv = hits.filter { kotlin.math.abs(it.programme.startMs - realNext.startMs) <= 3 * 60 * 60_000L }
+                .minByOrNull { kotlin.math.abs(it.programme.startMs - realNext.startMs) }
+            if (onTv != null && nowLiveOrSoon(onTv, now)) {
+                // Live right now: offer it instead of a reminder.
+                showInstantError(s(R.string.remind_live, onTv.programme.title), decision.language)
+                return
+            }
+            Reminders.add(
+                context,
+                Reminders.Reminder(
+                    id = now, alarmAtMs = maxOf(realNext.startMs - 5 * 60_000L, now + 3_000L), kickoffMs = realNext.startMs,
+                    title = realNext.name, channelId = onTv?.channel?.id.orEmpty(),
+                    channelName = onTv?.displayChannelName ?: query, lang = decision.language
+                )
+            )
+            val spoken = s(R.string.remind_set_fixture, FixturesClient.formatWhen(realNext.startMs, decision.language), realNext.name) +
+                (if (onTv != null) " (" + onTv.displayChannelName + ")" else "")
+            presentListAndSpeak(s(R.string.remind_title), spoken, spoken, decision.language)
+            return
+        }
         val future = hits.filter { it.programme.startMs > now + 60_000L }
         val upcoming = future.filter { !it.isReplay }.minByOrNull { it.programme.startMs }
         if (upcoming == null && future.isNotEmpty() && hits.none { it.isLiveNow && !it.isReplay }) {
@@ -423,6 +448,22 @@ class AssistantController(
                 EpgManager.formatLocalTime(rep.programme.startMs), rep.displayChannelName) + " " + s(R.string.next_not_in_guide)
             presentListAndSpeak(s(R.string.remind_title), msg, msg, decision.language)
             return
+        }
+        if (upcoming == null && hits.none { it.isLiveNow && !it.isReplay }) {
+            // Not in the 2-day guide: use the fixtures feed and resolve the channel when the alarm fires.
+            val fx = FixturesClient.upcoming(query, 1)?.fixtures?.firstOrNull { it.startMs > now + 60_000L }
+            if (fx != null) {
+                Reminders.add(
+                    context,
+                    Reminders.Reminder(
+                        id = now, alarmAtMs = maxOf(fx.startMs - 5 * 60_000L, now + 3_000L), kickoffMs = fx.startMs,
+                        title = fx.name, channelId = "", channelName = query, lang = decision.language
+                    )
+                )
+                val spoken = s(R.string.remind_set_fixture, FixturesClient.formatWhen(fx.startMs, decision.language), fx.name)
+                presentListAndSpeak(s(R.string.remind_title), spoken, spoken, decision.language)
+                return
+            }
         }
         if (upcoming == null) {
             val live = hits.firstOrNull { it.isLiveNow }
@@ -446,6 +487,28 @@ class AssistantController(
             R.string.remind_set, EpgManager.formatLocalTime(kickoff), upcoming.programme.title, upcoming.displayChannelName
         )
         presentListAndSpeak(s(R.string.remind_title), spoken, spoken, decision.language)
+    }
+
+    private fun nowLiveOrSoon(h: EpgManager.MatchSearchHit, now: Long) =
+        h.isLiveNow && !h.isReplay && h.programme.startMs <= now
+
+    private suspend fun handleNextMatch(decision: GeminiClient.AssistantDecision) {
+        val team = decision.query.ifBlank { decision.transcript }
+        setStatus(s(R.string.checking_guide, team))
+        val tf = FixturesClient.upcoming(team, 5)
+        if (tf == null || tf.fixtures.isEmpty()) {
+            showInstantError(s(R.string.fixtures_none, team), decision.language)
+            return
+        }
+        val lang = decision.language
+        val body = tf.fixtures.joinToString("\n") { f ->
+            "• " + FixturesClient.formatWhen(f.startMs, lang) + " — " + f.name +
+                (if (f.competition.isNotBlank()) " (" + f.competition + ")" else "")
+        }
+        val next = tf.fixtures.first()
+        val comp = if (next.competition.isNotBlank()) " (" + next.competition + ")" else ""
+        val spoken = s(R.string.fixtures_next, tf.teamName, next.name + comp, FixturesClient.formatWhen(next.startMs, lang))
+        presentListAndSpeak(s(R.string.fixtures_title, tf.teamName), body, spoken, lang)
     }
 
     private suspend fun handleSportsToday(decision: GeminiClient.AssistantDecision) {
@@ -854,6 +917,8 @@ class AssistantController(
             } else {
                 val minutes = num?.coerceIn(1, 600) ?: 30
                 Reminders.scheduleSleep(context, minutes)
+                // Open the local ADB link now so a one-time "Allow USB debugging?" prompt shows while you're watching.
+                scope.launch { LocalAdb.prime(context.applicationContext) }
                 msg = s(R.string.sleep_set, minutes)
             }
         }
