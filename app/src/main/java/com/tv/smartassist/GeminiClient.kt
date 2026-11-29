@@ -138,7 +138,10 @@ object GeminiClient {
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
         .dns(ipv4FirstDns)
         .eventListenerFactory { TimingListener() }
-        .connectionPool(ConnectionPool(4, 5, TimeUnit.MINUTES))
+        .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
+        // HTTP/2 pings detect sockets that died while the TV was in standby / Wi-Fi was asleep.
+        .pingInterval(4, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .connectTimeout(4, TimeUnit.SECONDS)
         .writeTimeout(6, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
@@ -205,7 +208,29 @@ object GeminiClient {
         return analyze(context, apiKey, input, appCatalogText)
     }
 
+    /** Drops pooled sockets (stale after standby / Wi-Fi reconnect) and re-warms DNS + TLS. */
+    fun resetConnections() {
+        try { baseClient.connectionPool.evictAll() } catch (_: Exception) {}
+        try { XtreamClient.sharedHttpClient.connectionPool.evictAll() } catch (_: Exception) {}
+        warmUp()
+    }
+
     private suspend fun analyze(
+        context: Context,
+        apiKey: String,
+        userInput: JSONArray,
+        appCatalogText: String
+    ): Result<AssistantDecision> {
+        val first = analyzeOnce(context, apiKey, userInput, appCatalogText)
+        val err = first.exceptionOrNull() ?: return first
+        if (err is ApiHttpException) return first
+        // Network-level failure (timeout / reset): the pooled connection was probably dead. Fresh sockets, one retry.
+        Log.w(TAG, "analyze network failure, resetting connections and retrying once: ${Redact.text(err.message)}")
+        try { baseClient.connectionPool.evictAll() } catch (_: Exception) {}
+        return analyzeOnce(context, apiKey, userInput, appCatalogText)
+    }
+
+    private suspend fun analyzeOnce(
         context: Context,
         apiKey: String,
         userInput: JSONArray,
@@ -238,7 +263,10 @@ object GeminiClient {
                     Log.w(TAG, "analyze failed on $model: ${Redact.text(e.message)}")
                     if (e is ApiHttpException) {
                         markCooldown(context, model, fastModel, e.statusCode)
-                    } else if (model == fastModel) {
+                    } else {
+                        try { baseClient.connectionPool.evictAll() } catch (_: Exception) {}
+                    }
+                    if (e !is ApiHttpException && model == fastModel) {
                         fastPrimaryCooldownUntilMs = System.currentTimeMillis() + FAST_COOLDOWN_MS
                     }
                 }

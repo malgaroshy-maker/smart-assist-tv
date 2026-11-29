@@ -20,6 +20,23 @@ class SmartAssistApp : Application() {
         MovieCatalog.warmUp(this)
         GeminiClient.warmUp()
         Handler(Looper.getMainLooper()).post { tts }
+        // After standby the Wi-Fi reconnects and pooled sockets are dead: reset them when the screen comes back.
+        registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
+                GeminiClient.resetConnections()
+            }
+        }, android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_SCREEN_ON)
+            addAction(android.content.Intent.ACTION_USER_PRESENT)
+        })
+        // Same on any network change (Wi-Fi reconnect).
+        try {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) { GeminiClient.resetConnections() }
+            })
+        } catch (_: Exception) {
+        }
     }
 
     override fun onTrimMemory(level: Int) {
