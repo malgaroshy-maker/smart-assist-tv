@@ -152,12 +152,15 @@ class AssistantController(
             setStatus(s(R.string.listening))
             waveform?.setListening(true)
 
-            val recorded = recorder.recordUntilSilence { level ->
-                waveform?.updateLevel(level)
+            val recorded = try {
+                recorder.recordUntilSilence { level ->
+                    waveform?.updateLevel(level)
+                }
+            } finally {
+                // Always clear, even when Back cancels the recording; otherwise start() would ignore every later mic press.
+                isListening = false
+                waveform?.setListening(false)
             }
-
-            isListening = false
-            waveform?.setListening(false)
 
             if (recorded == null) return@launch
             if (!recorded.hasAudibleAudio) {
