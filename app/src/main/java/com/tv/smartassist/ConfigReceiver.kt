@@ -1,0 +1,178 @@
+package com.tv.smartassist
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/**
+ * Receives ADB broadcasts for configuration (`SET_CONFIG`), performance log inspection (`DUMP_PERF`),
+ * and direct movie playback (`PLAY_MOVIE`).
+ */
+class ConfigReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        when (intent?.action) {
+            ACTION_SET_CONFIG -> {
+                val apiKey = intent.getStringExtra("api_key")
+                val model = intent.getStringExtra("model")
+                val iptvServer = intent.getStringExtra("iptv_server")
+                val iptvUser = intent.getStringExtra("iptv_user")
+                val iptvPass = intent.getStringExtra("iptv_pass")
+                ConfigStore.setConfig(context, apiKey, model, iptvServer, iptvUser, iptvPass)
+                Log.i(
+                    TAG,
+                    "Updated config via broadcast (apiKey=${!apiKey.isNullOrBlank()}, iptv=${!iptvUser.isNullOrBlank()})"
+                )
+            }
+
+            ACTION_DUMP_PERF -> {
+                PerfLog.dumpToLogcat(context)
+            }
+
+            ACTION_PLAY_MOVIE -> {
+                val movieId = intent.getStringExtra("movie_id")?.trim().orEmpty()
+                val movieName = intent.getStringExtra("movie_name")?.trim().orEmpty()
+                if (movieId.isEmpty() && movieName.isEmpty()) return
+
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val entry = if (movieId.isNotEmpty()) {
+                            MovieCatalog.getMovies(context).firstOrNull { it.id == movieId }
+                                ?: MovieCatalog.MovieEntry(movieId, movieName.ifEmpty { "Movie $movieId" }, "")
+                        } else {
+                            MovieCatalog.findBestMatch(context, movieName)
+                        }
+                        if (entry != null) {
+                            val res = XtreamClient.resolveAndPlay(context.applicationContext, entry)
+                            Log.i(TAG, "PLAY_MOVIE result: ${res.success} - ${res.statusLabel}")
+                        } else {
+                            Log.w(TAG, "PLAY_MOVIE not found: id=$movieId name=$movieName")
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            ACTION_PLAY_LIVE -> {
+                val channelName = intent.getStringExtra("channel_name")?.trim().orEmpty()
+                if (channelName.isEmpty()) return
+                val prefer4k = !intent.getBooleanExtra("hd", false)
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val ch = WizziCatalog.findLiveChannel(context.applicationContext, channelName, prefer4k)
+                        if (ch != null) {
+                            val res = XtreamClient.playLiveChannel(context.applicationContext, ch)
+                            Log.i(TAG, "PLAY_LIVE '$channelName' -> '${ch.name}' (id=${ch.id}): ${res.success} - ${res.statusLabel}")
+                        } else {
+                            Log.w(TAG, "PLAY_LIVE not found: $channelName")
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            ACTION_PLAY_SERIES -> {
+                val seriesName = intent.getStringExtra("series_name")?.trim().orEmpty()
+                val season = intent.getIntExtra("season", -1).takeIf { it > 0 }
+                val episode = intent.getIntExtra("episode", -1).takeIf { it > 0 }
+                val nextEp = intent.getBooleanExtra("next", false)
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val appCtx = context.applicationContext
+                        val entry = if (seriesName.isEmpty()) {
+                            WizziCatalog.getLastWatchedSeries(appCtx)?.let { last ->
+                                WizziCatalog.getSnapshot(appCtx).series.firstOrNull { it.id == last.seriesId }
+                            }
+                        } else {
+                            WizziCatalog.findSeries(appCtx, seriesName)
+                        }
+                        if (entry != null) {
+                            val res = XtreamClient.playSeriesEpisode(appCtx, entry, season, episode, nextEp)
+                            Log.i(TAG, "PLAY_SERIES '${entry.name}': ${res.success} - ${res.statusLabel}")
+                        } else {
+                            Log.w(TAG, "PLAY_SERIES not found: $seriesName")
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            ACTION_GET_EPG -> {
+                val channelName = intent.getStringExtra("channel_name")?.trim().orEmpty()
+                if (channelName.isEmpty()) return
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val appCtx = context.applicationContext
+                        val ch = WizziCatalog.findLiveChannel(appCtx, channelName, prefer4k = true, preferEpg = true)
+                        if (ch != null) {
+                            val epg = XtreamClient.fetchShortEpg(appCtx, ch)
+                            Log.i(TAG, "GET_EPG '${ch.name}': ok=${epg.success} | ${epg.spokenText}")
+                        } else {
+                            Log.w(TAG, "GET_EPG channel not found: $channelName")
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            ACTION_FIND_EPG -> {
+                val query = intent.getStringExtra("query")?.trim().orEmpty()
+                if (query.isEmpty()) return
+                val playMatch = intent.getBooleanExtra("play", false)
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val appCtx = context.applicationContext
+                        val hits = EpgManager.searchSchedule(appCtx, query)
+                        if (hits.isNotEmpty()) {
+                            val top = hits.first()
+                            Log.i(TAG, "FIND_EPG '$query' (${hits.size} hits): top=[${top.displayChannelName}] live=${top.isLiveNow} | ${top.programme.title} (${EpgManager.formatLocalTime(top.programme.startMs)}-${EpgManager.formatLocalTime(top.programme.stopMs)})")
+                            if (playMatch && top.channel != null) {
+                                XtreamClient.playLiveChannel(appCtx, top.channel)
+                            }
+                        } else {
+                            Log.w(TAG, "FIND_EPG '$query': 0 hits")
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            ACTION_REFRESH_WIZZI -> {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val snap = WizziCatalog.refreshNow(context.applicationContext)
+                        Log.i(TAG, "REFRESH_WIZZI: live=${snap.liveChannels.size}, series=${snap.series.size}, vod=${snap.vodExtras.size}")
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_SET_CONFIG = "com.tv.smartassist.SET_CONFIG"
+        const val ACTION_DUMP_PERF = "com.tv.smartassist.DUMP_PERF"
+        const val ACTION_PLAY_MOVIE = "com.tv.smartassist.PLAY_MOVIE"
+        const val ACTION_PLAY_LIVE = "com.tv.smartassist.PLAY_LIVE"
+        const val ACTION_PLAY_SERIES = "com.tv.smartassist.PLAY_SERIES"
+        const val ACTION_GET_EPG = "com.tv.smartassist.GET_EPG"
+        const val ACTION_FIND_EPG = "com.tv.smartassist.FIND_EPG"
+        const val ACTION_REFRESH_WIZZI = "com.tv.smartassist.REFRESH_WIZZI"
+        private const val TAG = "SmartAssistConfig"
+    }
+}

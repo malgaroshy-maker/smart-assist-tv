@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Smart Assist</string>
+    <string name="listening">Listening…</string>
+    <string name="thinking">Thinking…</string>
+    <string name="searching">Searching…</string>
+    <string name="hint_controls">Press OK to send • Back to cancel</string>
+    <string name="no_speech">Didn\'t catch anything. Try again.</string>
+    <string name="missing_key">Gemini API key not configured. Push via ADB.</string>
+    <string name="missing_mic_perm">Microphone permission required.</string>
+</resources>
