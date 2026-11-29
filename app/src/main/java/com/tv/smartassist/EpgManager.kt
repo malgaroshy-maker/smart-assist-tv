@@ -53,8 +53,14 @@ object EpgManager {
         val xmltvId: String,
         val displayChannelName: String,
         val programme: Programme,
-        val isLiveNow: Boolean
+        val isLiveNow: Boolean,
+        /** True when an earlier airing of the same title exists in the guide, or the listing says replay. */
+        val isReplay: Boolean = false,
+        /** Start of the first airing of this title in the guide (0 if unknown). */
+        val firstAiringMs: Long = 0L
     )
+
+    private val replayWords = Regex("""(?i)\b(replay|repeat|rerun|highlights|delayed)\b|\(r\)|إعادة|اعادة|ملخص""")
 
     private const val TAG = "SmartAssistEpg"
     private const val URL_QATAR = "https://www.open-epg.com/files/qatar1.xml.gz"
@@ -292,6 +298,14 @@ object EpgManager {
         combined.add(qa)
         if (ae.isNotEmpty()) combined.add(ae)
 
+        // Earliest airing of every title (including past ones) so later airings can be flagged as replays.
+        val firstAiring = HashMap<String, Long>()
+        for (map in combined) for ((_, progs) in map) for (p in progs) {
+            val k = p.title.trim().lowercase()
+            val cur = firstAiring[k]
+            if (cur == null || p.startMs < cur) firstAiring[k] = p.startMs
+        }
+
         for (map in combined) {
             for ((xmlId, progs) in map) {
                 for (p in progs) {
@@ -307,8 +321,16 @@ object EpgManager {
                     val wizziCh = xmlToWizzi[xmlId]
                     val displayName = wizziCh?.name ?: xmlId.removeSuffix(".qa").removeSuffix(".ae")
 
+                    val first = firstAiring[p.title.trim().lowercase()] ?: p.startMs
+                    val text = p.title + " " + p.desc
+                    // Note: beIN descriptions contain generic promo text ("the season is live…"), so "live"
+                    // in the desc can't mark an airing as live; only the first airing of a title counts as live.
+                    val isReplay = replayWords.containsMatchIn(p.title) || replayWords.containsMatchIn(text) ||
+                        first < p.startMs - 30 * 60_000L
+
                     var score = matchedCount * 20.0
                     if (isLive) score += 50.0
+                    if (isReplay) score -= 40.0
                     if (wizziCh != null) score += 15.0
                     if (xmlId.endsWith(".qa") && !xmlId.contains("AFC") && !xmlId.contains("FR") && !xmlId.contains("EN")) {
                         score += 5.0
@@ -317,7 +339,7 @@ object EpgManager {
                     val minsUntilStart = ((p.startMs - nowMs).coerceAtLeast(0L) / 60_000L).toDouble()
                     score -= (minsUntilStart / 60.0)
 
-                    hits.add(score to MatchSearchHit(wizziCh, xmlId, displayName, p, isLive))
+                    hits.add(score to MatchSearchHit(wizziCh, xmlId, displayName, p, isLive, isReplay, first))
                 }
             }
         }

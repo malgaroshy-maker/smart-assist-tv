@@ -389,13 +389,17 @@ class AssistantController(
         }
 
         val body = hits.joinToString("\n") { h ->
-            val tag = if (h.isLiveNow) s(R.string.live_now_tag) else EpgManager.formatLocalTime(h.programme.startMs)
+            val tag = (if (h.isLiveNow) s(R.string.live_now_tag) else EpgManager.formatLocalTime(h.programme.startMs)) + (if (h.isReplay) " • " + s(R.string.replay_tag) else "")
             s(
                 R.string.sched_line, h.displayChannelName, tag, h.programme.title,
                 EpgManager.formatLocalTime(h.programme.startMs), EpgManager.formatLocalTime(h.programme.stopMs)
             )
         }
-        val spoken = if (top.isLiveNow) {
+        val firstPlayed = top.firstAiringMs
+        val spoken = if (top.isReplay && firstPlayed in 1 until System.currentTimeMillis()) {
+            s(R.string.remind_already_played, EpgManager.formatLocalTime(firstPlayed),
+                EpgManager.formatLocalTime(top.programme.startMs), top.displayChannelName)
+        } else if (top.isLiveNow) {
             s(R.string.spoken_live_now, top.programme.title, top.displayChannelName)
         } else {
             s(R.string.spoken_starts_at, top.programme.title, EpgManager.formatLocalTime(top.programme.startMs), top.displayChannelName)
@@ -408,7 +412,18 @@ class AssistantController(
         setStatus(s(R.string.checking_guide, query))
         val now = System.currentTimeMillis()
         val hits = EpgManager.searchSchedule(context, query)
-        val upcoming = hits.filter { it.programme.startMs > now + 60_000L }.minByOrNull { it.programme.startMs }
+        val future = hits.filter { it.programme.startMs > now + 60_000L }
+        val upcoming = future.filter { !it.isReplay }.minByOrNull { it.programme.startMs }
+        if (upcoming == null && future.isNotEmpty() && hits.none { it.isLiveNow && !it.isReplay }) {
+            // Only replays left: the match itself was already played.
+            val rep = future.minByOrNull { it.programme.startMs }!!
+            val playedAt = if (rep.firstAiringMs > 0L && rep.firstAiringMs < rep.programme.startMs)
+                EpgManager.formatLocalTime(rep.firstAiringMs) else "?"
+            val msg = s(R.string.remind_already_played, playedAt,
+                EpgManager.formatLocalTime(rep.programme.startMs), rep.displayChannelName)
+            presentListAndSpeak(s(R.string.remind_title), msg, msg, decision.language)
+            return
+        }
         if (upcoming == null) {
             val live = hits.firstOrNull { it.isLiveNow }
             showInstantError(

@@ -93,9 +93,16 @@ object Reminders {
         cancelAlarm(context, ACTION_REMINDER, id.toInt())
     }
 
+    private fun sameEvent(a: Reminder, b: Reminder) =
+        a.kickoffMs == b.kickoffMs && (a.title.trim().equals(b.title.trim(), true) || a.channelId == b.channelId)
+
+    /** Adds a reminder; an existing reminder for the same match replaces the old one (no duplicate banners). */
     fun add(context: Context, r: Reminder) {
         synchronized(lock) {
             val l = readAll(context)
+            val dups = l.filter { sameEvent(it, r) }
+            for (d in dups) cancelAlarm(context, ACTION_REMINDER, d.id.toInt())
+            l.removeAll(dups)
             l.add(r)
             writeAll(context, l)
         }
@@ -106,7 +113,13 @@ object Reminders {
     fun rearmAll(context: Context) {
         val now = System.currentTimeMillis()
         synchronized(lock) {
-            val keep = readAll(context).filter { it.kickoffMs > now - 10 * 60_000L }
+            val all = readAll(context)
+            val keep = ArrayList<Reminder>()
+            for (r in all) {
+                if (r.kickoffMs <= now - 10 * 60_000L || keep.any { sameEvent(it, r) }) {
+                    cancelAlarm(context, ACTION_REMINDER, r.id.toInt())
+                } else keep.add(r)
+            }
             writeAll(context, keep)
             for (r in keep) {
                 val at = if (r.alarmAtMs <= now) now + 5_000L else r.alarmAtMs

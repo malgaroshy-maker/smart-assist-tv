@@ -192,4 +192,6 @@
     <string name="state_paused">❚❚ Paused</string>
     <string name="loading_next_episode">Loading next episode…</string>
     <string name="playback_error">Playback error (%1$s)</string>
+    <string name="remind_already_played">That match was already played at %1$s. The next showing is a replay at %2$s on %3$s.</string>
+    <string name="replay_tag">Replay</string>
 </resources>

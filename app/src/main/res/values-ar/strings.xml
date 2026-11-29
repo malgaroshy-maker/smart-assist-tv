@@ -185,4 +185,6 @@
     <string name="state_paused">❚❚ متوقف مؤقتًا</string>
     <string name="loading_next_episode">جارٍ تحميل الحلقة التالية…</string>
     <string name="playback_error">خطأ في التشغيل (%1$s)</string>
+    <string name="remind_already_played">هذه المباراة لُعبت بالفعل الساعة %1$s. العرض القادم إعادة الساعة %2$s على %3$s.</string>
+    <string name="replay_tag">إعادة</string>
 </resources>

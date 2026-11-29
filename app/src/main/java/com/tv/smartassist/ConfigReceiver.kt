@@ -175,6 +175,12 @@ class ConfigReceiver : BroadcastReceiver() {
                 }
             }
 
+            ACTION_CLEAR_REMINDERS -> {
+                val app = context.applicationContext
+                for (r in Reminders.list(app)) Reminders.remove(app, r.id)
+                Log.i(TAG, "CLEAR_REMINDERS: all match reminders removed")
+            }
+
             ACTION_REFRESH_WIZZI -> {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
@@ -198,6 +204,7 @@ class ConfigReceiver : BroadcastReceiver() {
         const val ACTION_GET_EPG = "com.tv.smartassist.GET_EPG"
         const val ACTION_FIND_EPG = "com.tv.smartassist.FIND_EPG"
         const val ACTION_REFRESH_WIZZI = "com.tv.smartassist.REFRESH_WIZZI"
+        const val ACTION_CLEAR_REMINDERS = "com.tv.smartassist.CLEAR_REMINDERS"
         const val ACTION_TEST_TEXT = "com.tv.smartassist.TEST_TEXT"
         private const val TAG = "SmartAssistConfig"
     }
