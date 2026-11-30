@@ -61,7 +61,6 @@ class PilotAccessibilityService : AccessibilityService() {
         try {
             when (e.action) {
                 android.view.KeyEvent.ACTION_DOWN -> {
-                    if (e.repeatCount == 0 || e.isLongPress) PerfLog.append(applicationContext, "KEY back down rc=${e.repeatCount} long=${e.isLongPress}")
                     val fire = longPress.onDown(e.downTime, e.eventTime, e.repeatCount, e.isLongPress)
                     if (e.repeatCount == 0) {
                         keyHandler.removeCallbacks(longPressTimer)

@@ -28,9 +28,8 @@ Claude Code.
   - Voice: "شنو اللي يشتغل؟" / "what is playing" names the apps playing sound; "سكر كل شي" / "stop everything" closes every
     non-system app except the protected list (SmartTube and VLC included, because you asked); "سكر <app>" force-stops it
     (new `stop_apps` action: param `all` / `playing` / `status` / `auto_on` / `auto_off`, or `package_name`).
-  - Remote: **long-press Back** (800 ms) anywhere force-stops the app that plays sound, or the foreground app, and shows
-    "تم إيقاف <app>". Short presses are never consumed: the key filter always answers "not handled", so apps, Key Mapper and
-    the MATVT pointer see every key as before.
+  - Remote long-press Back: **not available on this TV** (the firmware does not pass Back presses to accessibility
+    services). Use "سكر كل شي" or auto-stop instead.
   - Auto-stop: 30 s after you leave an app for the launcher or a screensaver, the app is force-stopped when it still plays
     sound or is a known streaming app. Never auto-stopped: SmartTube and VLC. Voice: "وقف الإيقاف التلقائي" / "شغل الإيقاف التلقائي"
     (on by default). It pauses while a pilot task or an index run is active.
@@ -52,8 +51,6 @@ adb shell am broadcast -a com.tv.smartassist.TEST_TEXT -n com.tv.smartassist/.Co
 adb shell am broadcast -a com.tv.smartassist.TEST_TEXT -n com.tv.smartassist/.ConfigReceiver --es text "وقف الإيقاف التلقائي" --es lang ar
 # fallback: pretend Drama Live failed on this goal (opens the picker overlay when another source has it)
 adb shell am broadcast -a com.tv.smartassist.TEST_FALLBACK -n com.tv.smartassist/.ConfigReceiver --es goal "live match Barcelona" --es pkg com.sneig.livedrama
-# long-press Back (DOWN + DOWN repeat=1 with FLAG_LONG_PRESS): force-stops the playing app, or the foreground app
-adb shell input keyevent --longpress KEYCODE_BACK
 # auto-stop: start a streaming app, press Home, wait 30 s, then check that it is gone
 adb shell input keyevent KEYCODE_HOME; sleep 35; adb shell dumpsys audio | grep "state:started"
 adb logcat -d -s SmartAssistAutoStop SmartAssistStop SmartAssistTest
