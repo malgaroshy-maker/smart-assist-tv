@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,10 @@ import java.util.UUID
  */
 class TtsSpeaker(context: Context) {
 
+    private val appContext = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+
+    @Volatile
     private var tts: TextToSpeech? = null
     @Volatile
     private var ready = false
@@ -31,21 +37,57 @@ class TtsSpeaker(context: Context) {
     private var pendingLang: String = "en"
     private var pendingOnDone: (() -> Unit)? = null
 
-    init {
-        tts = TextToSpeech(context.applicationContext) { status ->
-            ready = (status == TextToSpeech.SUCCESS)
-            val text = pendingText
-            if (ready && !text.isNullOrBlank()) {
-                val lang = pendingLang
-                val cb = pendingOnDone
+    /**
+     * The local engine binds Google TTS, which keeps ~100 MB resident in its own process. It's created on demand
+     * ([warmUp] when the mic opens, or the first [speak]) and released after [IDLE_RELEASE_MS] without speech.
+     */
+    private val releaseIdle = Runnable {
+        synchronized(this) {
+            if (pendingText != null) return@Runnable
+            val speaking = try { tts?.isSpeaking == true } catch (_: Exception) { false }
+            if (speaking) {
+                scheduleRelease()
+                return@Runnable
+            }
+            try { tts?.shutdown() } catch (_: Exception) {}
+            tts = null
+            ready = false
+        }
+    }
+
+    /** Binds the local engine ahead of time (hides the ~1 s bind while the user is still talking). */
+    fun warmUp() {
+        engine()
+    }
+
+    @Synchronized
+    private fun engine(): TextToSpeech {
+        main.removeCallbacks(releaseIdle)
+        main.postDelayed(releaseIdle, IDLE_RELEASE_MS)
+        tts?.let { return it }
+        var created: TextToSpeech? = null
+        created = TextToSpeech(appContext) { status ->
+            val cb: (() -> Unit)?
+            val text: String?
+            val lang: String
+            synchronized(this) {
+                if (tts !== created) return@TextToSpeech // released before it finished binding
+                ready = (status == TextToSpeech.SUCCESS)
+                text = pendingText
+                lang = pendingLang
+                cb = pendingOnDone
                 pendingText = null
                 pendingOnDone = null
-                speak(text, lang, cb)
-            } else if (!ready) {
-                pendingOnDone?.invoke()
-                pendingOnDone = null
             }
+            if (ready && !text.isNullOrBlank()) speak(text, lang, cb) else if (!ready) cb?.invoke()
         }
+        tts = created
+        return created
+    }
+
+    private fun scheduleRelease() {
+        main.removeCallbacks(releaseIdle)
+        main.postDelayed(releaseIdle, IDLE_RELEASE_MS)
     }
 
     suspend fun playWavBytes(wavBytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
@@ -122,16 +164,15 @@ class TtsSpeaker(context: Context) {
             onDone?.invoke()
             return
         }
-        val engine = tts
-        if (engine == null) {
-            onDone?.invoke()
-            return
-        }
-        if (!ready) {
-            pendingText = text
-            pendingLang = languageCode
-            pendingOnDone = onDone
-            return
+        val engine: TextToSpeech
+        synchronized(this) {
+            engine = engine()
+            if (!ready) {
+                pendingText = text
+                pendingLang = languageCode
+                pendingOnDone = onDone
+                return
+            }
         }
 
         val locale = when (languageCode.lowercase().take(2)) {
@@ -148,7 +189,10 @@ class TtsSpeaker(context: Context) {
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
             override fun onDone(id: String?) {
-                if (id == utteranceId) onDone?.invoke()
+                if (id == utteranceId) {
+                    scheduleRelease()
+                    onDone?.invoke()
+                }
             }
 
             @Deprecated("Deprecated in Java")
@@ -178,14 +222,20 @@ class TtsSpeaker(context: Context) {
         }
     }
 
+    @Synchronized
     fun shutdown() {
         stop()
+        main.removeCallbacks(releaseIdle)
         try {
             tts?.shutdown()
         } catch (_: Exception) {
         }
         tts = null
         ready = false
+    }
+
+    companion object {
+        private const val IDLE_RELEASE_MS = 60_000L
     }
 
     private data class WavInfo(

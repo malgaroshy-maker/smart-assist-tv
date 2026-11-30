@@ -130,6 +130,7 @@ class AssistantController(
         Lang.set(null)
         applyDirection()
         GeminiClient.warmUp() // open the TLS connection to Gemini while the mic is recording (A4)
+        if (!headless) tts.warmUp() // bind the local voice now; it's released again after a minute of silence
 
         tvTranscript?.visibility = View.GONE
         tvAnswer?.visibility = View.GONE
