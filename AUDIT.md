@@ -1,5 +1,31 @@
 # Smart Assist — Audit (2026-11-29)
 
+## Status as of 1.4.2 (re-audit 2026-11-30)
+Checked against the code of 1.4.2; the original findings below are kept for history.
+
+| # | Status |
+|---|---|
+| 1 ConfigReceiver open to all apps | **Fixed** — guarded by `android.permission.DUMP` |
+| 2 IPTV password in logcat | **Fixed** — stream URLs go through `Redact.url` |
+| 3 Web search not grounded | **Fixed** — `google_search` tool is sent (free-key search quota may still run out) |
+| 4 Sports questions misrouted | Prompt updated; not re-measured |
+| 5 Series questions misrouted | **Fixed** — `series_info` action added |
+| 6 Unsupported requests | "Latest episode" **fixed**; HDMI auto-detect still missing |
+| 7 Resume skips an episode | **Fixed** — `WatchStore` saves real positions |
+| 8 "Close this app" in the player | **Fixed** — own package no longer in `LAUNCHER_PACKAGES` |
+| 9 Channel up/down crosses categories | **Fixed** — zapping stays in the current category |
+| 10 All-or-nothing sync | **Fixed** — each section syncs and saves on its own |
+| 11 Results disappear on their own | Not re-checked |
+| 12 Tight end-of-speech | **Fixed** — 1.5 s trailing silence |
+
+New in 1.4.2: TV guides are dropped on low memory (`EpgManager.trim`), posters get a 16 MB disk cache, and headless
+`TEST_TEXT` runs clean up after themselves. Still open: release builds use the debug key (changing it would force an
+uninstall and wipe settings on the TV), lint can't run offline, and `TvPlayerActivity`, `AssistantController` and
+`HomeActivity` are each over 1,000 lines.
+
+Live on the TV (1.4.1, Home in front): 113 MB PSS (35 MB of it graphics), 427 MB available, no crashes in the log,
+11.8 % janky frames on Home.
+
 Scope: all 22 Kotlin files (~5,000 lines), manifest, build config, plus live checks on the TV
 (memory, permissions, the last 45 entries of the perf log).
 

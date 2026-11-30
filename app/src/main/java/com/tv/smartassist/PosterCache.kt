@@ -6,7 +6,11 @@ import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
 import android.widget.ImageView
+import android.content.Context
+import okhttp3.Cache
+import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -22,6 +26,25 @@ object PosterCache {
     }
     private val executor = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
+    private const val DISK_CACHE_BYTES = 16L * 1024 * 1024
+
+    /** Poster client with a small disk cache, so Home doesn't re-download every poster after a memory trim. */
+    @Volatile
+    private var client: OkHttpClient = XtreamClient.posterClient
+
+    fun init(context: Context) {
+        val dir = File(context.cacheDir, "posters")
+        client = XtreamClient.posterClient.newBuilder()
+            .cache(Cache(dir, DISK_CACHE_BYTES))
+            // IPTV poster hosts often send no-cache headers; posters rarely change, so keep them a week.
+            .addNetworkInterceptor { chain ->
+                val resp = chain.proceed(chain.request())
+                if (resp.isSuccessful) {
+                    resp.newBuilder().removeHeader("Pragma").header("Cache-Control", "public, max-age=604800").build()
+                } else resp
+            }
+            .build()
+    }
 
     fun clear() {
         cache.evictAll()
@@ -57,7 +80,7 @@ object PosterCache {
 
     private fun fetch(url: String, targetWidth: Int): Bitmap? {
         val req = Request.Builder().url(url).get().build()
-        val bytes = XtreamClient.posterClient.newCall(req).execute().use { resp ->
+        val bytes = client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
             val body = resp.body ?: return null
             if (body.contentLength() > 4_000_000L) return null

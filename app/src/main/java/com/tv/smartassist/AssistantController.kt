@@ -1612,7 +1612,7 @@ class AssistantController(
     fun destroy() {
         recorder.cancel()
         activeJob?.cancel()
-        tts.stop()
+        if (!headless) tts.stop() // the TTS is shared: a headless run must not cut off real speech
         cancelPendingDismiss()
         scope.cancel()
     }

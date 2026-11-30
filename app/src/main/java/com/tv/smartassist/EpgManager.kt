@@ -106,6 +106,12 @@ object EpgManager {
     private val xmltvChannelRegex = Regex("(?i)beIN\\s+(?:SPORTS?|SP)\\s*(\\d+)")
     private val beinMaxRegex = Regex("(?i)beIN\\s+SPORTS\\s+MAX\\s*(\\d+)")
 
+    /** Drops the in-memory guides (onTrimMemory); every reader reloads an empty map from the disk cache. */
+    fun trim() {
+        qaByChannel = emptyMap()
+        aeByChannel = emptyMap()
+    }
+
     fun warmUp(context: Context) {
         val appCtx = context.applicationContext
         bgExecutor.execute {

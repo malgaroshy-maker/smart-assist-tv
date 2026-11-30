@@ -165,11 +165,16 @@ class ConfigReceiver : BroadcastReceiver() {
                     )
                 } else {
                     // Headless: same decision pipeline, actions execute, speech/UI are only logged.
+                    val pendingResult = goAsync()
                     CoroutineScope(Dispatchers.Main).launch {
+                        val controller = AssistantController(app, null) {}
                         try {
-                            AssistantController(app, null) {}.runText(text, lang)
+                            controller.runText(text, lang)
                         } catch (e: Exception) {
                             Log.e(AssistantController.TEST_TAG, "TEST_TEXT failed: ${Redact.text(e.message)}")
+                        } finally {
+                            controller.destroy()
+                            pendingResult.finish()
                         }
                     }
                 }

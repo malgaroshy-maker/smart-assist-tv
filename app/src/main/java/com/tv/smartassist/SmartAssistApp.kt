@@ -16,6 +16,7 @@ class SmartAssistApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        PosterCache.init(this)
         AppCatalog.warmUp(this)
         WizziCatalog.warmUp(this)
         EpgManager.warmUp(this)
@@ -67,6 +68,7 @@ class SmartAssistApp : Application() {
         if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_BACKGROUND) {
             WizziCatalog.trim()
             MovieCatalog.trim()
+            EpgManager.trim()
             PosterCache.clear()
             AppIndex.trim()
             RecipeStore.trim()
