@@ -94,7 +94,7 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Auto-hiding Bottom Controls / Hint Bar -->
+    <!-- Auto-hiding Bottom Controls / Hint Bar. Nothing in here is focusable until the control row is entered with DOWN. -->
     <LinearLayout
         android:id="@+id/bottom_controls_bar"
         android:layout_width="match_parent"
@@ -107,6 +107,21 @@
         android:paddingTop="28dp"
         android:paddingEnd="36dp"
         android:paddingBottom="22dp">
+
+        <TextView
+            android:id="@+id/tv_seek_preview"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:background="@drawable/pill_bg"
+            android:paddingStart="14dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="4dp"
+            android:textColor="@color/accent_cyan"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/seek_row"
@@ -128,12 +143,13 @@
                 android:id="@+id/vod_progress"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="0dp"
-                android:layout_height="6dp"
+                android:layout_height="8dp"
                 android:layout_marginStart="14dp"
                 android:layout_marginEnd="14dp"
                 android:layout_weight="1"
                 android:max="1000"
                 android:progressTint="@color/accent_blue"
+                android:secondaryProgressTint="#99FFFFFF"
                 android:progressBackgroundTint="#44FFFFFF" />
 
             <TextView
@@ -143,6 +159,76 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/controls_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:focusable="false"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/controls_row"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_rew"
+                    style="@style/PlayerCtlBtn"
+                    android:text="@string/ctl_rew" />
+
+                <Button
+                    android:id="@+id/btn_playpause"
+                    style="@style/PlayerCtlBtn"
+                    android:text="@string/ctl_pause" />
+
+                <Button
+                    android:id="@+id/btn_fwd"
+                    style="@style/PlayerCtlBtn"
+                    android:text="@string/ctl_fwd" />
+
+                <Button
+                    android:id="@+id/btn_episodes"
+                    style="@style/PlayerCtlBtn"
+                    android:text="@string/ctl_episodes"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/btn_next_episode"
+                    style="@style/PlayerCtlBtn"
+                    android:text="@string/ctl_next_ep"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/btn_audio"
+                    style="@style/PlayerCtlBtn"
+                    android:text="@string/ctl_audio" />
+
+                <Button
+                    android:id="@+id/btn_subs"
+                    style="@style/PlayerCtlBtn"
+                    android:text="@string/ctl_subs" />
+
+                <Button
+                    android:id="@+id/btn_speed"
+                    style="@style/PlayerCtlBtn"
+                    android:text="@string/ctl_speed_fmt" />
+
+                <Button
+                    android:id="@+id/btn_aspect"
+                    style="@style/PlayerCtlBtn"
+                    android:text="@string/ctl_aspect_fit" />
+
+                <Button
+                    android:id="@+id/btn_channels"
+                    style="@style/PlayerCtlBtn"
+                    android:text="@string/ctl_channels"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </HorizontalScrollView>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -168,19 +254,126 @@
                 android:maxLines="1"
                 android:textColor="#CBD5E1"
                 android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Channel number entry (live) -->
+    <TextView
+        android:id="@+id/tv_number_entry"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="80dp"
+        android:layout_marginEnd="48dp"
+        android:background="@drawable/pill_bg"
+        android:paddingStart="22dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="22dp"
+        android:paddingBottom="10dp"
+        android:textColor="@color/text_primary"
+        android:textSize="34sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- Skip intro (not focusable; ▲ triggers it) -->
+    <Button
+        android:id="@+id/btn_skip_intro"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="40dp"
+        android:layout_marginBottom="120dp"
+        android:background="@drawable/btn_bg"
+        android:focusable="false"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:text="@string/skip_intro"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+    <!-- Next episode countdown (OK = play now, Back = cancel) -->
+    <LinearLayout
+        android:id="@+id/next_card"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="40dp"
+        android:layout_marginBottom="120dp"
+        android:background="@drawable/pill_bg"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tv_next_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btn_next_episode"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:background="@drawable/btn_bg"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:text="Next Ep ▸"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp"
-                android:visibility="gone" />
+                android:id="@+id/btn_next_now"
+                style="@style/PlayerCtlBtn"
+                android:text="@string/next_play_now" />
+
+            <Button
+                android:id="@+id/btn_next_cancel"
+                style="@style/PlayerCtlBtn"
+                android:text="@string/next_cancel" />
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Episode browser side panel -->
+    <LinearLayout
+        android:id="@+id/episode_panel"
+        android:layout_width="480dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:background="#F010141D"
+        android:orientation="vertical"
+        android:padding="14dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tv_panel_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/ctl_episodes"
+            android:textColor="@color/text_primary"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/season_row"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <ListView
+            android:id="@+id/episode_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:divider="@null"
+            android:listSelector="@drawable/row_bg" />
     </LinearLayout>
 </FrameLayout>

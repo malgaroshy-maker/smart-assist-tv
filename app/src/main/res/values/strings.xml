@@ -183,9 +183,9 @@
     <string name="badge_live">LIVE</string>
     <string name="badge_series">SERIES</string>
     <string name="badge_movie">MOVIE</string>
-    <string name="hint_player_live">OK: Info  •  ▲ ▼: Channel  •  Hold OK: Channel list  •  Back: Exit</string>
-    <string name="hint_player_series">OK: Play/Pause  •  ◄ ►: Seek 10s  •  Next Ep ▸  •  Back: Exit</string>
-    <string name="hint_player_movie">OK: Play/Pause  •  ◄ ►: Seek 10s  •  Back: Exit</string>
+    <string name="hint_player_live">OK: Info  •  ▲ ▼: Channel  •  0-9: Channel number  •  00: Last channel  •  Hold OK: Channel list  •  Menu: Controls</string>
+    <string name="hint_player_series">OK: Play/Pause  •  ◄ ►: Seek (hold = faster)  •  0-9: Jump to 0-90%  •  ▼: Controls (Episodes, Audio, Subtitles…)</string>
+    <string name="hint_player_movie">OK: Play/Pause  •  ◄ ►: Seek (hold = faster)  •  0-9: Jump to 0-90%  •  ▼: Controls (Audio, Subtitles, Speed…)</string>
     <string name="state_buffering">◌ Buffering…</string>
     <string name="state_live">● LIVE</string>
     <string name="state_playing">▶ Playing</string>
@@ -200,4 +200,118 @@
     <string name="fixtures_none">I could not find upcoming matches for %1$s.</string>
     <string name="fixtures_next">%1$s next match: %2$s, %3$s.</string>
     <string name="fixtures_title">Upcoming matches: %1$s</string>
+
+    <!-- 1.2: player controls -->
+    <string name="ctl_rew">« 10s</string>
+    <string name="ctl_pause">❚❚ Pause</string>
+    <string name="ctl_play">▶ Play</string>
+    <string name="ctl_fwd">10s »</string>
+    <string name="ctl_episodes">Episodes</string>
+    <string name="ctl_next_ep">Next Ep ▸</string>
+    <string name="ctl_audio">Audio</string>
+    <string name="ctl_subs">Subtitles</string>
+    <string name="ctl_speed_fmt">Speed 1x</string>
+    <string name="ctl_speed_fmt_x">Speed %1$sx</string>
+    <string name="ctl_aspect_fit">Aspect: Fit</string>
+    <string name="ctl_aspect_fill">Aspect: Fill</string>
+    <string name="ctl_aspect_zoom">Aspect: Zoom</string>
+    <string name="ctl_channels">Channels</string>
+    <string name="skip_intro">Skip intro ▲</string>
+    <string name="next_play_now">Play now (OK)</string>
+    <string name="next_cancel">Cancel (Back)</string>
+    <string name="next_countdown">Next episode in %1$d s</string>
+    <string name="ep_done_mark">✓</string>
+    <string name="no_channel_n">No channel at position %1$d</string>
+    <string name="no_last_channel">No previous channel yet</string>
+    <string name="chan_now_next">Now: %1$s  •  Next: %2$s</string>
+    <string name="chan_now_only">Now: %1$s</string>
+    <string name="chan_next_only">Next: %1$s</string>
+    <string name="chan_filter_all">★ Show favourites only</string>
+    <string name="chan_filter_fav">All channels in this category</string>
+    <string name="chan_list_hint">OK: watch  •  Hold OK: add / remove favourite  •  Back: close</string>
+    <string name="no_next_episode">No next episode</string>
+    <string name="no_prev_episode">No previous episode</string>
+    <string name="episode_n">Episode %1$d</string>
+    <string name="season_chip">Season %1$d</string>
+    <string name="track_n">Track %1$d</string>
+    <string name="track_forced">forced</string>
+    <string name="no_sub_tracks">No subtitle tracks in this video</string>
+    <string name="no_audio_tracks">No audio tracks found</string>
+    <string name="subs_off">Off</string>
+    <string name="dlg_subtitles">Subtitles</string>
+    <string name="dlg_audio">Audio language</string>
+
+    <!-- 1.2: voice control of the player -->
+    <string name="pc_no_player">Nothing is playing in the Smart Assist player.</string>
+    <string name="pc_bad_command">I did not understand that player command.</string>
+    <string name="pc_paused">Paused</string>
+    <string name="pc_playing">Playing</string>
+    <string name="pc_live_seek">That does not work on live TV.</string>
+    <string name="pc_seeked">Done</string>
+    <string name="pc_not_series">This is not a series.</string>
+    <string name="pc_subs_off">Subtitles off</string>
+    <string name="pc_no_subs_lang">No subtitles in that language.</string>
+    <string name="pc_no_audio_lang">No audio track in that language.</string>
+    <string name="pc_subs_on">Subtitles: %1$s</string>
+    <string name="pc_audio_set">Audio: %1$s</string>
+    <string name="pc_speed">Speed %1$sx</string>
+
+    <!-- 1.2: my team mode -->
+    <string name="team_title">My teams</string>
+    <string name="team_which">Which team?</string>
+    <string name="team_unknown">I could not find a team called %1$s.</string>
+    <string name="team_added">Added %1$s to your teams. I will set match reminders automatically.</string>
+    <string name="team_exists">%1$s is already in your teams.</string>
+    <string name="team_not_in_list">%1$s is not in your teams.</string>
+    <string name="team_removed">Removed %1$s from your teams.</string>
+    <string name="team_none">You have no favourite teams yet. Say: add Barcelona to my teams.</string>
+    <string name="team_list_spoken">Your teams: %1$s.</string>
+    <string name="res_won">won</string>
+    <string name="res_lost">lost</string>
+    <string name="res_drew">drew</string>
+    <string name="results_title">Latest results</string>
+    <string name="results_spoken">%1$s latest results: %2$s.</string>
+    <string name="results_none">No recent results found for %1$s.</string>
+    <string name="standings_title">League table</string>
+    <string name="standings_which">Which league? For example La Liga or the Premier League.</string>
+    <string name="standings_failed">I could not load that league table.</string>
+    <string name="standing_row">%1$d. %2$s — %3$d pts (P%4$d, GD %5$+d)</string>
+    <string name="standing_spoken">number %1$d %2$s with %3$d points</string>
+    <string name="standing_mine">%1$s are number %2$d with %3$d points.</string>
+
+    <!-- 1.2: App Pilot -->
+    <string name="pilot_service_label">Smart Assist Pilot</string>
+    <string name="pilot_service_description">Lets Smart Assist read the screen of apps like AYA TV and press buttons for you, only while you ask it to find a match, movie or series. It does nothing otherwise.</string>
+    <string name="pilot_not_enabled">The Pilot accessibility service is not enabled. Enable Smart Assist Pilot in Accessibility settings.</string>
+    <string name="pilot_started">Opening %1$s…</string>
+    <string name="pilot_opened">Opened %1$s. Looking for: %2$s</string>
+    <string name="pilot_searching">Still looking in %1$s…</string>
+    <string name="pilot_done">Done. It should be open in %1$s now.</string>
+    <string name="pilot_failed">I could not finish that in %1$s.</string>
+    <string name="pilot_timeout">That took too long in %1$s. Please try again.</string>
+    <string name="pilot_not_on_wizzi">%1$s is not on Wizzi. Trying %2$s…</string>
+
+    <!-- 1.2: Home -->
+    <string name="home_search_hint">Search movies, series and channels</string>
+    <string name="home_mic">Talk to Smart Assist</string>
+    <string name="home_search_results">Search results</string>
+    <string name="home_search_results_for">Results for \"%1$s\"</string>
+    <string name="home_search_none">Nothing found for \"%1$s\"</string>
+    <string name="home_continue">Continue watching</string>
+    <string name="home_sports_live">Live sports now</string>
+    <string name="home_teams">My teams: next matches</string>
+    <string name="home_favs">Favourite channels</string>
+    <string name="home_movies">Recommended movies</string>
+    <string name="home_series">Series</string>
+    <string name="home_settings">Settings</string>
+    <string name="home_teams_hint">Say: add Barcelona to my teams</string>
+    <string name="home_match_no_channel">This match is not on a Wizzi channel yet.</string>
+    <string name="home_diagnostics">Diagnostics</string>
+    <string name="home_refresh_catalog">Refresh catalog</string>
+    <string name="home_sync_teams">Sync team reminders</string>
+    <string name="home_sync_done">%1$d new reminders</string>
+    <string name="home_accessibility">Accessibility settings</string>
+    <string name="kind_movie">Movie</string>
+    <string name="kind_series">Series</string>
+    <string name="kind_live">Live</string>
 </resources>

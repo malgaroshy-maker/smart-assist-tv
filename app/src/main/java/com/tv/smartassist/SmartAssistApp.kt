@@ -18,6 +18,7 @@ class SmartAssistApp : Application() {
         WizziCatalog.warmUp(this)
         EpgManager.warmUp(this)
         MovieCatalog.warmUp(this)
+        TeamSync.ensureScheduled(this)
         GeminiClient.warmUp()
         Handler(Looper.getMainLooper()).post { tts }
         // After standby the Wi-Fi reconnects and pooled sockets are dead: reset them when the screen comes back.

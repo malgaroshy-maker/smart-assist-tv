@@ -91,7 +91,7 @@ object FixturesClient {
     }
 
     /** ESPN search: first football (sport 600) team result -> (id, display name). */
-    private fun findTeam(query: String): Pair<String, String>? {
+    fun findTeam(query: String): Pair<String, String>? {
         val root = getJson(
             "https://site.web.api.espn.com/apis/search/v2?limit=10&type=team&query=" + URLEncoder.encode(query, "UTF-8")
         ) ?: return null
@@ -109,14 +109,14 @@ object FixturesClient {
         return null
     }
 
-    private fun getJson(url: String): JSONObject? {
+    internal fun getJson(url: String): JSONObject? {
         val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (SmartAssistTV)").get().build()
         return http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty())
         }
     }
 
-    private fun parseDate(s: String): Long? {
+    internal fun parseDate(s: String): Long? {
         for (fmt in listOf("yyyy-MM-dd'T'HH:mm'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'")) {
             try {
                 val f = SimpleDateFormat(fmt, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }

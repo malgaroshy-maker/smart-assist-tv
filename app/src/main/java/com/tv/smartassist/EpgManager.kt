@@ -194,6 +194,33 @@ object EpgManager {
             }
         }
 
+    /** Now / next programme for many channels at once (memory / disk cache only after the first load). */
+    suspend fun nowNextFor(
+        context: Context,
+        channels: List<WizziCatalog.LiveChannel>
+    ): Map<String, Pair<Programme?, Programme?>> = withContext(Dispatchers.IO) {
+        val out = HashMap<String, Pair<Programme?, Programme?>>()
+        var needQa = false
+        var needAe = false
+        val mapped = channels.mapNotNull { ch ->
+            val m = mapWizziToXmltvId(ch) ?: return@mapNotNull null
+            if (m.second) needQa = true else needAe = true
+            ch to m
+        }
+        if (mapped.isEmpty()) return@withContext out
+        val qa = if (needQa) ensureQaLoaded(context) else qaByChannel
+        val ae = if (needAe) {
+            if (aeByChannel.isEmpty()) loadDiskCache(context, AE_CACHE_FILE)?.let { aeByChannel = it }
+            aeByChannel
+        } else aeByChannel
+        for ((ch, m) in mapped) {
+            val (xmlId, isQa) = m
+            val pair = findNowAndNext((if (isQa) qa else ae)[xmlId].orEmpty())
+            if (pair.first != null || pair.second != null) out[ch.id] = pair
+        }
+        out
+    }
+
     suspend fun getChannelGuide(
         context: Context,
         ch: WizziCatalog.LiveChannel

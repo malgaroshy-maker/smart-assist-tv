@@ -21,6 +21,18 @@ object ConversationState {
         val atMs: Long
     )
 
+    /** Snapshot of the built-in player while it is on screen (set by PlayerBus). */
+    data class PlayerContext(
+        val title: String,
+        val mode: String,
+        val positionMs: Long,
+        val durationMs: Long,
+        val paused: Boolean
+    )
+
+    @Volatile
+    var player: PlayerContext? = null
+
     private val turns = ArrayDeque<Turn>()
 
     @Volatile
@@ -73,6 +85,16 @@ object ConversationState {
             if (np.season > 0) sb.append(", season ").append(np.season).append(" episode ").append(np.episode)
             if (np.channel.isNotEmpty()) sb.append(", channel ").append(np.channel)
             sb.append(")\n")
+        }
+        val pc = player
+        if (pc != null) {
+            sb.append("Player is in the FOREGROUND: ").append(pc.title).append(" (").append(pc.mode).append(")")
+            if (pc.durationMs > 0) {
+                sb.append(", position ").append(pc.positionMs / 60_000L).append(" of ")
+                    .append(pc.durationMs / 60_000L).append(" min")
+            }
+            sb.append(if (pc.paused) ", paused" else ", playing")
+            sb.append(". Pause/play/seek/subtitle/audio/speed/next-episode commands -> player_control.\n")
         }
         val recent = turns.filter { now - it.atMs <= TTL_MS }
         for (t in recent) {

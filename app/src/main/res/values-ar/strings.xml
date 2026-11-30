@@ -176,9 +176,9 @@
     <string name="badge_live">مباشر</string>
     <string name="badge_series">مسلسل</string>
     <string name="badge_movie">فيلم</string>
-    <string name="hint_player_live">OK: معلومات  •  ▲ ▼: القناة  •  اضغط مطولًا OK: قائمة القنوات  •  رجوع: خروج</string>
-    <string name="hint_player_series">OK: تشغيل/إيقاف  •  ◄ ►: تقديم 10 ثوان  •  الحلقة التالية ▸  •  رجوع: خروج</string>
-    <string name="hint_player_movie">OK: تشغيل/إيقاف  •  ◄ ►: تقديم 10 ثوان  •  رجوع: خروج</string>
+    <string name="hint_player_live">OK: معلومات  •  ▲ ▼: القناة  •  0-9: رقم القناة  •  00: القناة السابقة  •  اضغط مطولًا OK: قائمة القنوات  •  Menu: التحكم</string>
+    <string name="hint_player_series">OK: تشغيل/إيقاف  •  ◄ ►: تقديم (اضغط مطولًا = أسرع)  •  0-9: قفز 0-90%  •  ▼: التحكم (الحلقات، الصوت، الترجمة…)</string>
+    <string name="hint_player_movie">OK: تشغيل/إيقاف  •  ◄ ►: تقديم (اضغط مطولًا = أسرع)  •  0-9: قفز 0-90%  •  ▼: التحكم (الصوت، الترجمة، السرعة…)</string>
     <string name="state_buffering">◌ جارٍ التحميل…</string>
     <string name="state_live">● مباشر</string>
     <string name="state_playing">▶ يعمل</string>
@@ -193,4 +193,118 @@
     <string name="fixtures_none">لم أجد مباريات قادمة لـ %1$s.</string>
     <string name="fixtures_next">المباراة القادمة لـ %1$s: %2$s، %3$s.</string>
     <string name="fixtures_title">المباريات القادمة: %1$s</string>
+
+    <!-- 1.2: player controls -->
+    <string name="ctl_rew">« 10 ث</string>
+    <string name="ctl_pause">❚❚ إيقاف</string>
+    <string name="ctl_play">▶ تشغيل</string>
+    <string name="ctl_fwd">10 ث »</string>
+    <string name="ctl_episodes">الحلقات</string>
+    <string name="ctl_next_ep">الحلقة التالية ▸</string>
+    <string name="ctl_audio">الصوت</string>
+    <string name="ctl_subs">الترجمة</string>
+    <string name="ctl_speed_fmt">السرعة 1x</string>
+    <string name="ctl_speed_fmt_x">السرعة %1$sx</string>
+    <string name="ctl_aspect_fit">الشاشة: ملائم</string>
+    <string name="ctl_aspect_fill">الشاشة: ملء</string>
+    <string name="ctl_aspect_zoom">الشاشة: تكبير</string>
+    <string name="ctl_channels">القنوات</string>
+    <string name="skip_intro">تخطي المقدمة ▲</string>
+    <string name="next_play_now">شغّل الآن (OK)</string>
+    <string name="next_cancel">إلغاء (رجوع)</string>
+    <string name="next_countdown">الحلقة التالية بعد %1$d ث</string>
+    <string name="ep_done_mark">✓</string>
+    <string name="no_channel_n">لا توجد قناة في الموضع %1$d</string>
+    <string name="no_last_channel">لا توجد قناة سابقة بعد</string>
+    <string name="chan_now_next">الآن: %1$s  •  التالي: %2$s</string>
+    <string name="chan_now_only">الآن: %1$s</string>
+    <string name="chan_next_only">التالي: %1$s</string>
+    <string name="chan_filter_all">★ عرض المفضلة فقط</string>
+    <string name="chan_filter_fav">كل قنوات هذه الفئة</string>
+    <string name="chan_list_hint">OK: مشاهدة  •  اضغط مطولًا OK: إضافة / إزالة من المفضلة  •  رجوع: إغلاق</string>
+    <string name="no_next_episode">لا توجد حلقة تالية</string>
+    <string name="no_prev_episode">لا توجد حلقة سابقة</string>
+    <string name="episode_n">الحلقة %1$d</string>
+    <string name="season_chip">الموسم %1$d</string>
+    <string name="track_n">مسار %1$d</string>
+    <string name="track_forced">إجباري</string>
+    <string name="no_sub_tracks">لا توجد ترجمة في هذا الفيديو</string>
+    <string name="no_audio_tracks">لم أجد مسارات صوت</string>
+    <string name="subs_off">إيقاف</string>
+    <string name="dlg_subtitles">الترجمة</string>
+    <string name="dlg_audio">لغة الصوت</string>
+
+    <!-- 1.2: voice control of the player -->
+    <string name="pc_no_player">لا يوجد شيء يعمل في مشغل المساعد الذكي.</string>
+    <string name="pc_bad_command">لم أفهم أمر المشغل.</string>
+    <string name="pc_paused">تم الإيقاف</string>
+    <string name="pc_playing">يعمل</string>
+    <string name="pc_live_seek">هذا لا يعمل في البث المباشر.</string>
+    <string name="pc_seeked">تم</string>
+    <string name="pc_not_series">هذا ليس مسلسلًا.</string>
+    <string name="pc_subs_off">تم إيقاف الترجمة</string>
+    <string name="pc_no_subs_lang">لا توجد ترجمة بهذه اللغة.</string>
+    <string name="pc_no_audio_lang">لا يوجد مسار صوت بهذه اللغة.</string>
+    <string name="pc_subs_on">الترجمة: %1$s</string>
+    <string name="pc_audio_set">الصوت: %1$s</string>
+    <string name="pc_speed">السرعة %1$sx</string>
+
+    <!-- 1.2: my team mode -->
+    <string name="team_title">فرقي</string>
+    <string name="team_which">أي فريق؟</string>
+    <string name="team_unknown">لم أجد فريقًا باسم %1$s.</string>
+    <string name="team_added">أضفت %1$s إلى فرقك. سأضبط تذكيرات المباريات تلقائيًا.</string>
+    <string name="team_exists">%1$s موجود في فرقك بالفعل.</string>
+    <string name="team_not_in_list">%1$s ليس في فرقك.</string>
+    <string name="team_removed">أزلت %1$s من فرقك.</string>
+    <string name="team_none">ليس لديك فرق مفضلة بعد. قل: ضيف برشلونة لفرقي.</string>
+    <string name="team_list_spoken">فرقك: %1$s.</string>
+    <string name="res_won">فاز</string>
+    <string name="res_lost">خسر</string>
+    <string name="res_drew">تعادل</string>
+    <string name="results_title">آخر النتائج</string>
+    <string name="results_spoken">آخر نتائج %1$s: %2$s.</string>
+    <string name="results_none">لم أجد نتائج حديثة لـ %1$s.</string>
+    <string name="standings_title">ترتيب الدوري</string>
+    <string name="standings_which">أي دوري؟ مثلًا الدوري الإسباني أو الإنجليزي.</string>
+    <string name="standings_failed">لم أستطع تحميل ترتيب هذا الدوري.</string>
+    <string name="standing_row">%1$d. %2$s — %3$d نقطة (لعب %4$d، فارق %5$+d)</string>
+    <string name="standing_spoken">المركز %1$d %2$s بـ %3$d نقطة</string>
+    <string name="standing_mine">%1$s في المركز %2$d بـ %3$d نقطة.</string>
+
+    <!-- 1.2: App Pilot -->
+    <string name="pilot_service_label">طيار المساعد الذكي</string>
+    <string name="pilot_service_description">يسمح للمساعد الذكي بقراءة شاشة تطبيقات مثل آية تي في والضغط على الأزرار نيابةً عنك، فقط عندما تطلب منه إيجاد مباراة أو فيلم أو مسلسل. لا يفعل شيئًا غير ذلك.</string>
+    <string name="pilot_not_enabled">خدمة الطيار غير مفعلة. فعّل طيار المساعد الذكي من إعدادات سهولة الاستخدام.</string>
+    <string name="pilot_started">جارٍ فتح %1$s…</string>
+    <string name="pilot_opened">فتحت %1$s… أدور على: %2$s</string>
+    <string name="pilot_searching">ما زلت أبحث في %1$s…</string>
+    <string name="pilot_done">تم. يجب أن يكون مفتوحًا في %1$s الآن.</string>
+    <string name="pilot_failed">لم أستطع إكمال ذلك في %1$s.</string>
+    <string name="pilot_timeout">استغرق الأمر وقتًا طويلًا في %1$s. حاول مرة أخرى.</string>
+    <string name="pilot_not_on_wizzi">%1$s ليست على Wizzi. أجرب %2$s…</string>
+
+    <!-- 1.2: Home -->
+    <string name="home_search_hint">ابحث عن أفلام ومسلسلات وقنوات</string>
+    <string name="home_mic">تحدث مع المساعد الذكي</string>
+    <string name="home_search_results">نتائج البحث</string>
+    <string name="home_search_results_for">نتائج \"%1$s\"</string>
+    <string name="home_search_none">لا نتائج لـ \"%1$s\"</string>
+    <string name="home_continue">أكمل المشاهدة</string>
+    <string name="home_sports_live">رياضة مباشرة الآن</string>
+    <string name="home_teams">فرقي: المباريات القادمة</string>
+    <string name="home_favs">القنوات المفضلة</string>
+    <string name="home_movies">أفلام مقترحة</string>
+    <string name="home_series">مسلسلات</string>
+    <string name="home_settings">الإعدادات</string>
+    <string name="home_teams_hint">قل: ضيف برشلونة لفرقي</string>
+    <string name="home_match_no_channel">هذه المباراة ليست على قناة في Wizzi بعد.</string>
+    <string name="home_diagnostics">التشخيص</string>
+    <string name="home_refresh_catalog">تحديث القائمة</string>
+    <string name="home_sync_teams">مزامنة تذكيرات الفرق</string>
+    <string name="home_sync_done">%1$d تذكيرات جديدة</string>
+    <string name="home_accessibility">إعدادات سهولة الاستخدام</string>
+    <string name="kind_movie">فيلم</string>
+    <string name="kind_series">مسلسل</string>
+    <string name="kind_live">مباشر</string>
 </resources>

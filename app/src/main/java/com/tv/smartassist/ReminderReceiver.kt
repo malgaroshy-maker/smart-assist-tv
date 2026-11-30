@@ -119,6 +119,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
             try {
                 Reminders.rearmAll(context.applicationContext)
+                if (FavoritesStore.teams(context.applicationContext).isNotEmpty()) TeamSync.schedule(context.applicationContext, 2 * 60_000L)
             } catch (e: Exception) {
                 Log.w("SmartAssistRemind", "rearm failed: ${e.message}")
             }

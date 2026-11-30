@@ -268,6 +268,8 @@ class AssistantController(
 
         tvTranscript?.text = "“${decision.transcript}”"
         tvTranscript?.visibility = View.VISIBLE
+        // Any new command other than another pilot task stops a running App Pilot.
+        if (decision.action != "app_pilot" && AppPilot.isRunning()) AppPilot.cancel()
 
         when (decision.action) {
             "play_live_channel" -> handleLiveChannelAction(decision)
@@ -286,6 +288,11 @@ class AssistantController(
             "sleep_timer" -> handleSleepTimer(decision)
             "prayer_times" -> handlePrayerTimes(decision)
             "weather" -> handleWeather(decision)
+            "player_control" -> handlePlayerControl(decision)
+            "my_teams" -> handleMyTeams(decision)
+            "team_results" -> handleTeamResults(decision)
+            "standings" -> handleStandings(decision)
+            "app_pilot" -> handleAppPilot(decision, apps)
 
             "web_search", "deep_answer" -> {
                 val isWeb = decision.action == "web_search"
@@ -373,6 +380,15 @@ class AssistantController(
         }
 
         val hits = EpgManager.searchSchedule(context, query).distinctBy { it.programme.title.trim().lowercase() }
+        if (hits.isEmpty() && shouldPlay && PilotAccessibilityService.isConnected()) {
+            // Not on Wizzi: try the match inside AYA TV when it is installed.
+            val aya = AppCatalog.getInstalledApps(context).firstOrNull { it.packageName == "com.live.ayatvpro" }
+            if (aya != null) {
+                setStatus(s(R.string.pilot_not_on_wizzi, query, aya.label))
+                startPilot(aya, "live match $query", decision.language, decision.modelUsed)
+                return
+            }
+        }
         if (hits.isEmpty()) {
             val fallbackChannel = WizziCatalog.findLiveChannel(context, query, prefer4k = true, preferEpg = true)
             if (fallbackChannel != null) {
@@ -986,6 +1002,177 @@ class AssistantController(
         }
         val (title, body) = WeatherClient.spoken(context, f, param)
         presentListAndSpeak(title, body, body, decision.language)
+    }
+
+    // ---- player control (voice while watching) ----
+
+    private suspend fun handlePlayerControl(decision: GeminiClient.AssistantDecision) {
+        val cmd = PlayerCommand.parse(decision.param)
+        if (cmd == null) {
+            showInstantError(s(R.string.pc_bad_command), decision.language)
+            return
+        }
+        val res = PlayerBus.send(cmd)
+        if (res == null) {
+            showInstantError(s(R.string.pc_no_player), decision.language)
+            return
+        }
+        if (res.ok) {
+            executeAndDismiss(
+                TvActionExecutor.ExecutionResult(true, res.message.ifBlank { s(R.string.done) }),
+                decision.language, decision.modelUsed
+            )
+        } else {
+            showInstantError(res.message.ifBlank { s(R.string.request_failed) }, decision.language)
+        }
+    }
+
+    // ---- my team mode / results / standings ----
+
+    private suspend fun handleMyTeams(decision: GeminiClient.AssistantDecision) {
+        val param = decision.param.lowercase().trim()
+        val query = decision.query.trim()
+        val lang = decision.language
+        when (param) {
+            "add" -> {
+                if (query.isEmpty()) {
+                    showInstantError(s(R.string.team_which), lang)
+                    return
+                }
+                setStatus(s(R.string.checking_guide, query))
+                val found = withContext(Dispatchers.IO) { FixturesClient.findTeam(query) }
+                if (found == null) {
+                    showInstantError(s(R.string.team_unknown, query), lang)
+                    return
+                }
+                val name = found.second
+                val added = FavoritesStore.addTeam(context, name)
+                FavoritesStore.setTeamLang(context, lang)
+                TeamSync.ensureScheduled(context, 6L * 60L * 60_000L)
+                TeamSync.syncAsync(context)
+                val msg = s(if (added) R.string.team_added else R.string.team_exists, name)
+                presentListAndSpeak(s(R.string.team_title), msg, msg, lang)
+            }
+            "remove" -> {
+                val removed = if (query.isEmpty()) null else FavoritesStore.removeTeam(context, query)
+                if (removed == null) {
+                    showInstantError(s(R.string.team_not_in_list, query), lang)
+                    return
+                }
+                TeamSync.onTeamRemoved(context, removed)
+                val msg = s(R.string.team_removed, removed)
+                presentListAndSpeak(s(R.string.team_title), msg, msg, lang)
+            }
+            else -> {
+                val teams = FavoritesStore.teams(context)
+                if (teams.isEmpty()) {
+                    showInstantError(s(R.string.team_none), lang)
+                    return
+                }
+                val spoken = s(R.string.team_list_spoken, teams.joinToString(", "))
+                presentListAndSpeak(s(R.string.team_title), teams.joinToString("\n") { "• $it" }, spoken, lang)
+            }
+        }
+    }
+
+    private fun shortDate(ms: Long, lang: String): String {
+        val loc = if (lang.startsWith("ar")) Locale("ar") else Locale.ENGLISH
+        val f = java.text.SimpleDateFormat("d MMM", loc)
+        f.timeZone = TimeZone.getTimeZone(PrayerTimes.TRIPOLI_TZ)
+        return f.format(ms).replace(Regex("[٠-٩]")) { m -> ('0' + (m.value[0] - '٠')).toString() }
+    }
+
+    private fun outcomeWord(o: String): String = when (o) {
+        "W" -> s(R.string.res_won)
+        "L" -> s(R.string.res_lost)
+        "D" -> s(R.string.res_drew)
+        else -> ""
+    }
+
+    private suspend fun handleTeamResults(decision: GeminiClient.AssistantDecision) {
+        val lang = decision.language
+        val q = decision.query.trim()
+        val teams = if (q.isNotEmpty()) listOf(q) else FavoritesStore.teams(context).take(3)
+        if (teams.isEmpty()) {
+            showInstantError(s(R.string.team_which), lang)
+            return
+        }
+        setStatus(s(R.string.checking_guide, teams.first()))
+        val body = ArrayList<String>()
+        val spoken = ArrayList<String>()
+        for (t in teams) {
+            val res = ResultsClient.lastResults(t, if (teams.size == 1) 5 else 2) ?: continue
+            val (name, list) = res
+            if (list.isEmpty()) continue
+            if (teams.size > 1) body.add(name)
+            for (r in list) {
+                val tag = outcomeWord(r.outcome).let { if (it.isEmpty()) "" else " [$it]" }
+                body.add(
+                    "• " + shortDate(r.dateMs, lang) + "  " + r.scoreLine() +
+                        (if (r.competition.isNotBlank()) " (" + r.competition + ")" else "") + tag
+                )
+            }
+            spoken.add(
+                s(R.string.results_spoken, name, list.take(3).joinToString(". ") {
+                    (outcomeWord(it.outcome) + " " + it.scoreLine()).trim()
+                })
+            )
+        }
+        if (body.isEmpty()) {
+            showInstantError(s(R.string.results_none, q.ifEmpty { teams.first() }), lang)
+            return
+        }
+        presentListAndSpeak(s(R.string.results_title), body.joinToString("\n"), spoken.joinToString(" "), lang)
+    }
+
+    private suspend fun handleStandings(decision: GeminiClient.AssistantDecision) {
+        val lang = decision.language
+        val slug = ResultsClient.leagueSlug(decision.query) ?: ResultsClient.leagueSlug(decision.transcript)
+        if (slug == null) {
+            showInstantError(s(R.string.standings_which), lang)
+            return
+        }
+        setStatus(s(R.string.searching))
+        val st = ResultsClient.standings(slug)
+        if (st == null) {
+            showInstantError(s(R.string.standings_failed), lang)
+            return
+        }
+        val mine = FavoritesStore.teams(context)
+        fun isMine(r: ResultsClient.StandingRow) = mine.any { m -> TextNorm.normalize(m) == TextNorm.normalize(r.team) }
+        fun line(r: ResultsClient.StandingRow) = s(R.string.standing_row, r.rank, r.team, r.points, r.played, r.goalDiff)
+        val shown = LinkedHashSet<ResultsClient.StandingRow>(st.rows.take(8))
+        for (r in st.rows) if (isMine(r)) shown.add(r)
+        val body = shown.joinToString("\n") { line(it) }
+        val spokenTop = st.rows.take(3).joinToString(", ") { s(R.string.standing_spoken, it.rank, it.team, it.points) }
+        val myLine = st.rows.firstOrNull { isMine(it) }
+            ?.let { " " + s(R.string.standing_mine, it.team, it.rank, it.points) }.orEmpty()
+        presentListAndSpeak(st.name.ifBlank { s(R.string.standings_title) }, body, spokenTop + myLine, lang)
+    }
+
+    // ---- App Pilot (third-party apps without deep links) ----
+
+    private suspend fun handleAppPilot(decision: GeminiClient.AssistantDecision, apps: List<AppCatalog.TvApp>) {
+        val ident = decision.packageName.ifBlank { decision.player }
+        val app = AppCatalog.resolveApp(apps, ident)
+        if (app == null) {
+            showInstantError(s(R.string.app_not_found_speak), decision.language)
+            return
+        }
+        val goal = decision.query.ifBlank { decision.transcript }
+        startPilot(app, goal, decision.language, decision.modelUsed)
+    }
+
+    private suspend fun startPilot(app: AppCatalog.TvApp, goal: String, language: String, modelUsed: String?) {
+        if (!PilotAccessibilityService.isConnected()) {
+            Log.w(TAG, "App pilot needs the accessibility service. Enable it with: " + PilotAccessibilityService.enableCommands())
+            out("PILOT", "accessibility service not connected; " + PilotAccessibilityService.enableCommands())
+            showInstantError(s(R.string.pilot_not_enabled), language)
+            return
+        }
+        out("PILOT", "start app=${app.label} (${app.packageName}) goal='$goal'")
+        AppPilot.start(context, app, goal, language, speak = !headless)
+        executeAndDismiss(TvActionExecutor.ExecutionResult(true, s(R.string.pilot_started, app.label)), language, modelUsed)
     }
 
     // ---- output helpers ----

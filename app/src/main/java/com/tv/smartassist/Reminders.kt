@@ -94,7 +94,7 @@ object Reminders {
     }
 
     private fun sameEvent(a: Reminder, b: Reminder) =
-        a.kickoffMs == b.kickoffMs && (a.title.trim().equals(b.title.trim(), true) || a.channelId == b.channelId)
+        a.kickoffMs == b.kickoffMs && (a.title.trim().equals(b.title.trim(), true) || (a.channelId.isNotEmpty() && a.channelId == b.channelId))
 
     /** Adds a reminder; an existing reminder for the same match replaces the old one (no duplicate banners). */
     fun add(context: Context, r: Reminder) {

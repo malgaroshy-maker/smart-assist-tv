@@ -174,7 +174,42 @@ object XtreamClient {
             watch = { WatchStore.watchPos(context, it) }
         )
         val target = episodes.first { it.id == pick.ep.id }
+        launchEpisode(context, creds, series, target, pick.resumeMs)
+    }
 
+    /** All episodes of a series (sorted by season / number); used by the player's episode browser. */
+    suspend fun fetchEpisodes(context: Context, seriesId: String): List<EpisodeItem> = withContext(Dispatchers.IO) {
+        val creds = ConfigStore.getIptvCredentials(context) ?: return@withContext emptyList()
+        fetchSeriesEpisodes(creds.server, creds.username, creds.password, seriesId)
+    }
+
+    /** Plays one specific episode (episode browser, next / previous). Resumes an unfinished position. */
+    suspend fun playEpisode(
+        context: Context,
+        series: WizziCatalog.SeriesEntry,
+        episodeId: String,
+        resumeMs: Long? = null
+    ): TvActionExecutor.ExecutionResult = withContext(Dispatchers.IO) {
+        val creds = ConfigStore.getIptvCredentials(context) ?: return@withContext missingCredsResult(context)
+        val target = fetchSeriesEpisodes(creds.server, creds.username, creds.password, series.id)
+            .firstOrNull { it.id == episodeId }
+            ?: return@withContext TvActionExecutor.ExecutionResult(
+                success = false,
+                statusLabel = Lang.str(context, R.string.no_episodes_status),
+                speakError = Lang.str(context, R.string.no_episodes_speak, series.name)
+            )
+        val w = WatchStore.watchPos(context, target.id)
+        val resume = resumeMs ?: if (w != null && !w.finished && w.positionMs >= EpisodePicker.MIN_RESUME_MS) w.positionMs else 0L
+        launchEpisode(context, creds, series, target, resume)
+    }
+
+    private fun launchEpisode(
+        context: Context,
+        creds: ConfigStore.IptvCredentials,
+        series: WizziCatalog.SeriesEntry,
+        target: EpisodeItem,
+        resumeMs: Long
+    ): TvActionExecutor.ExecutionResult {
         val u = URLEncoder.encode(creds.username, "UTF-8")
         val p = URLEncoder.encode(creds.password, "UTF-8")
         val streamUrl = "${creds.server.trimEnd('/')}/series/$u/$p/${target.id}.${target.ext}"
@@ -182,8 +217,8 @@ object XtreamClient {
         val epTag = "S${target.season.toString().padStart(2, '0')}E${target.episodeNum.toString().padStart(2, '0')}"
         val displayTitle = "$cleanTitle $epTag"
 
-        Log.i(TAG, "Launching Series '$displayTitle' (epId=${target.id}, ext=${target.ext}, resume=${pick.resumeMs}ms)")
-        launchBuiltInWithFallback(
+        Log.i(TAG, "Launching Series '$displayTitle' (epId=${target.id}, ext=${target.ext}, resume=${resumeMs}ms)")
+        return launchBuiltInWithFallback(
             context = context,
             streamUrl = streamUrl,
             title = displayTitle,
@@ -192,7 +227,7 @@ object XtreamClient {
             mode = TvPlayerActivity.MODE_SERIES,
             seriesId = series.id,
             itemId = target.id,
-            resumeMs = pick.resumeMs,
+            resumeMs = resumeMs,
             watchKey = WatchStore.episodeKey(target.id),
             seriesName = series.name,
             season = target.season,

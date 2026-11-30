@@ -420,6 +420,45 @@ $catalogSlice
         null
     }
 
+    /**
+     * One structured JSON answer from the fast models (no hedging): used by the App Pilot to choose the next
+     * UI action. Returns null when every candidate model failed.
+     */
+    suspend fun structuredStep(
+        context: Context,
+        apiKey: String,
+        prompt: String,
+        schema: JSONObject
+    ): JSONObject? = withContext(Dispatchers.IO) {
+        val fastModel = ConfigStore.getFastModel(context)
+        val candidates = buildOrderedFastCandidates(context, fastModel)
+        for ((idx, model) in candidates.withIndex()) {
+            try {
+                val payload = JSONObject().apply {
+                    put("model", model)
+                    put("store", false)
+                    put("input", prompt)
+                    put("generation_config", JSONObject().put("thinking_level", if (model.startsWith("gemini-4")) "low" else "minimal"))
+                    put("response_format", JSONObject().apply {
+                        put("type", "text")
+                        put("mime_type", "application/json")
+                        put("schema", schema)
+                    })
+                }
+                val http = if (idx == 0 && candidates.size > 1) fastClient else baseClient
+                return@withContext JSONObject(extractOutputText(executeInteraction(http, apiKey, payload)))
+            } catch (e: ApiHttpException) {
+                markCooldown(context, model, fastModel, e.statusCode)
+                if (e.statusCode == 429 || e.statusCode >= 500) continue
+                break
+            } catch (e: Exception) {
+                Log.w(TAG, "structuredStep failed on $model: ${Redact.text(e.message)}")
+                continue
+            }
+        }
+        null
+    }
+
     private fun nowString(): String {
         val f = SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.US)
         f.timeZone = TimeZone.getTimeZone("Africa/Tripoli")
@@ -663,7 +702,7 @@ The user speaks LIBYAN Arabic (Tripoli dialect) by default, over a TV remote mic
 - "browse_wizzi": List Wizzi channels/categories/series/movies OR refresh -> "param"="live"|"series"|"movies"|"refresh", keywords in "query".
 - "search_video": Play/search YouTube/SmartTube video, highlights, song, clip -> clean "query", "player"="smarttube" (or "youtube" if explicitly named).
 - "control_volume": "param"="up"|"down"|"mute"|"unmute"|"set:<0-100>".
-- "media_control": "param"="play_pause"|"next"|"previous"|"stop".
+- "media_control": "param"="play_pause"|"next"|"previous"|"stop" (other apps; if the built-in player is in the FOREGROUND use player_control).
 - "switch_input": "param"="hdmi1"|"hdmi2"|"hdmi3"|"hdmi4"|"av"|"tv"; "the working/active HDMI" or "شغل الـ HDMI الشغال" -> "param"="auto".
 - "sleep_timer": "turn off the TV in 30 minutes" -> "param"="<minutes>" (hours x60); seconds -> "param"="s<seconds>" (e.g. "after 5 seconds" -> "s5"); "turn off now" -> "param"="now"; "cancel the sleep timer" -> "param"="cancel".
 - "prayer_times": prayer time questions (Tripoli) -> "param"="fajr"|"dhuhr"|"asr"|"maghrib"|"isha"|"sunrise"|"next"|"all"; "adhan banner on/off" -> "param"="banner_on"|"banner_off".
@@ -672,6 +711,11 @@ The user speaks LIBYAN Arabic (Tripoli dialect) by default, over a TV remote mic
 - "open_settings": "param"="settings"|"wifi"|"bluetooth"|"apps"|"display"|"sound".
 - "web_search"|"deep_answer": needs real-time web facts (scores, results, news, prices) or complex reasoning -> clean question in "query".
 - "answer": Direct simple Q&A -> 1-2 short plain-text sentences in "reply" in the user's language.
+- "player_control": ONLY when the context says the built-in player is in the FOREGROUND and the user controls the video -> "param": "pause" | "play" | "seek:+30" / "seek:-30" (seconds, relative) | "seekto:20m" (jump to minute 20; also "seekto:1h5m") | "next_episode" | "prev_episode" | "subtitles:ar" / "subtitles:en" / "subtitles:off" | "audio:ar" / "audio:en" | "speed:1.25". "reply" empty. TV loudness is control_volume, not this.
+- "my_teams": favourite teams for automatic match reminders -> "param"="add"|"remove"|"list"; team name in ENGLISH Latin letters in "query" (empty for list).
+- "team_results": last results of a team ("how did Barcelona do", "نتائج برشلونة") -> team in ENGLISH in "query" (empty = the user's teams).
+- "standings": league table ("La Liga table", "ترتيب الدوري الإنجليزي") -> "query" = ESPN league code: esp.1 (La Liga), eng.1 (Premier League), ita.1 (Serie A), ger.1 (Bundesliga), fra.1 (Ligue 1), uefa.champions, uefa.europa, ksa.1 (Saudi), ned.1, por.1, tur.1, usa.1.
+- "app_pilot": the user NAMES an installed app to watch something in (AYA TV, Drama Live, Yacine, Oscar...) -> "package_name" = exact package from the Apps list (or the spoken app name if it is not listed), "query" = the goal in English ("live match Barcelona", "movie Inception", "series X season 2 episode 1"). If no app is named, use play_live_channel / channel_epg / play_movie / play_series instead.
 If silence/unintelligible: "transcript"="", "action"="answer", short polite retry in "reply".
 
 Examples (transcript -> action, query, param):
@@ -694,6 +738,22 @@ Examples (transcript -> action, query, param):
 17. "وقتاش ماتش الأهلي طرابلس الجاي" -> next_match, "Al Ahly Tripoli", ""
 18. "وطي الصوت شوية" -> control_volume, "", "down"
 19. "طفي التلفزيون بعد نص ساعة" -> sleep_timer, "", "30"
+20. "وقف" (player in foreground) -> player_control, "", "pause"
+21. "كمل" (player in foreground) -> player_control, "", "play"
+22. "رجع 30 ثانية" -> player_control, "", "seek:-30"
+23. "روح للدقيقة 20" -> player_control, "", "seekto:20m"
+24. "skip forward one minute" -> player_control, "", "seek:+60"
+25. "الحلقة الجاية" (a series is playing in the player) -> player_control, "", "next_episode"
+26. "ترجمة عربي" -> player_control, "", "subtitles:ar"
+27. "turn the subtitles off" -> player_control, "", "subtitles:off"
+28. "ضيف برشلونة لفرقي" -> my_teams, "Barcelona", "add"
+29. "add Real Madrid to my teams" -> my_teams, "Real Madrid", "add"
+30. "فرقي" -> my_teams, "", "list"
+31. "ترتيب الدوري الإسباني" -> standings, "esp.1", ""
+32. "how did Barcelona do lately" -> team_results, "Barcelona", ""
+33. "شغل مباراة برشلونة على آية" -> app_pilot, package_name "com.live.ayatvpro", query "live match Barcelona"
+34. "افتح فيلم Inception في دراما لايف" -> app_pilot, package_name "com.sneig.livedrama", query "movie Inception"
+35. "watch the Real Madrid game on AYA" -> app_pilot, package_name "com.live.ayatvpro", query "live match Real Madrid"
 $ctx
 Apps (Label | pkg | aliases):
 $appCatalogText
@@ -725,6 +785,7 @@ $appCatalogText
         "play_movie", "recommend_movie", "play_series", "series_info", "recommend_series",
         "continue_watching", "favorites", "pick_item", "browse_wizzi", "search_video", "control_volume",
         "media_control", "switch_input", "sleep_timer", "prayer_times", "weather", "navigate_tv",
-        "open_settings", "web_search", "deep_answer", "answer"
+        "open_settings", "web_search", "deep_answer", "answer",
+        "player_control", "my_teams", "team_results", "standings", "app_pilot"
     )
 }
