@@ -715,7 +715,10 @@ The user speaks LIBYAN Arabic (Tripoli dialect) by default, over a TV remote mic
 - "my_teams": favourite teams for automatic match reminders -> "param"="add"|"remove"|"list"; team name in ENGLISH Latin letters in "query" (empty for list).
 - "team_results": last results of a team ("how did Barcelona do", "نتائج برشلونة") -> team in ENGLISH in "query" (empty = the user's teams).
 - "standings": league table ("La Liga table", "ترتيب الدوري الإنجليزي") -> "query" = ESPN league code: esp.1 (La Liga), eng.1 (Premier League), ita.1 (Serie A), ger.1 (Bundesliga), fra.1 (Ligue 1), uefa.champions, uefa.europa, ksa.1 (Saudi), ned.1, por.1, tur.1, usa.1.
-- "app_pilot": the user NAMES an installed app to watch something in (AYA TV, Drama Live, Yacine, Oscar...) -> "package_name" = exact package from the Apps list (or the spoken app name if it is not listed), "query" = the goal in English ("live match Barcelona", "movie Inception", "series X season 2 episode 1"). If no app is named, use play_live_channel / channel_epg / play_movie / play_series instead.
+- "app_pilot": the user NAMES an installed app to watch something in (AYA TV / آية, Drama Live / دراما لايف, Oscar / أوسكار / اوسكار = com.drama.mp4, Yacine...) -> "package_name" = exact package from the Apps list (or the spoken app name if it is not listed), "query" = the goal as "live match <teams>", "live channel <name>", "movie <title>" or "series <title> season 2 episode 1". Keep Arabic titles in Arabic and Western team/channel names in English. If no app is named, use play_live_channel / channel_epg / play_movie / play_series instead (Smart Assist then searches Wizzi and the apps together and asks the user which one).
+- "app_status": "is AYA working?" / "هل آية شغالة؟" / "هل أوسكار يعمل" -> "package_name" = the app's package (empty = all three apps AYA, Drama Live, Oscar).
+- "app_matches": "what matches are on Oscar today", "شنو المباريات على أوسكار اليوم", "مباريات اليوم في آية" -> "package_name" = the app's package; the answer is spoken from that app's match list.
+- "popups_toggle": "وقف إغلاق الإعلانات" / "stop closing ads" -> "param"="off"; "شغل إغلاق الإعلانات" / "close ads automatically again" -> "param"="on".
 If silence/unintelligible: "transcript"="", "action"="answer", short polite retry in "reply".
 
 Examples (transcript -> action, query, param):
@@ -754,6 +757,15 @@ Examples (transcript -> action, query, param):
 33. "شغل مباراة برشلونة على آية" -> app_pilot, package_name "com.live.ayatvpro", query "live match Barcelona"
 34. "افتح فيلم Inception في دراما لايف" -> app_pilot, package_name "com.sneig.livedrama", query "movie Inception"
 35. "watch the Real Madrid game on AYA" -> app_pilot, package_name "com.live.ayatvpro", query "live match Real Madrid"
+36. "شغل ام بي سي 2 في دراما لايف" -> app_pilot, package_name "com.sneig.livedrama", query "live channel MBC 2"
+37. "شغل bein sports 1 على أوسكار" -> app_pilot, package_name "com.drama.mp4", query "live channel beIN Sports 1"
+38. "watch the movie Inception on Oscar" -> app_pilot, package_name "com.drama.mp4", query "movie Inception"
+39. "شنو المباريات على أوسكار اليوم" -> app_matches, package_name "com.drama.mp4"
+40. "هل آية شغالة؟" -> app_status, package_name "com.live.ayatvpro"
+41. "is Drama Live working?" -> app_status, package_name "com.sneig.livedrama"
+42. "وقف إغلاق الإعلانات" -> popups_toggle, param "off"
+43. "turn the ad closing back on" -> popups_toggle, param "on"
+44. "الأول" (a list of sources was just shown) -> pick_item, param "1"
 $ctx
 Apps (Label | pkg | aliases):
 $appCatalogText
@@ -786,6 +798,7 @@ $appCatalogText
         "continue_watching", "favorites", "pick_item", "browse_wizzi", "search_video", "control_volume",
         "media_control", "switch_input", "sleep_timer", "prayer_times", "weather", "navigate_tv",
         "open_settings", "web_search", "deep_answer", "answer",
-        "player_control", "my_teams", "team_results", "standings", "app_pilot"
+        "player_control", "my_teams", "team_results", "standings", "app_pilot",
+        "app_status", "app_matches", "popups_toggle"
     )
 }

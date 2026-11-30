@@ -36,13 +36,32 @@ object PilotTree {
         val left: Int,
         val top: Int,
         val right: Int,
-        val bottom: Int
+        val bottom: Int,
+        /** Raw node data kept for recipe selectors (label above is only the display text). */
+        val text: String = "",
+        val desc: String = "",
+        val viewId: String = "",
+        val cls: String = "",
+        val focusable: Boolean = false
     ) {
+        val width: Int get() = right - left
+        val height: Int get() = bottom - top
         val centerX: Int get() = (left + right) / 2
         val centerY: Int get() = (top + bottom) / 2
     }
 
-    data class Result(val lines: List<String>, val entries: List<Entry>, val truncated: Boolean)
+    /**
+     * [progress] = a ProgressBar is visible (a list that is still loading). [width]/[height] = the root bounds,
+     * used by region selectors ("right bar").
+     */
+    data class Result(
+        val lines: List<String>,
+        val entries: List<Entry>,
+        val truncated: Boolean,
+        val progress: Boolean = false,
+        val width: Int = 0,
+        val height: Int = 0
+    )
 
     fun shortClass(name: String): String = name.substringAfterLast('.').ifEmpty { "View" }
 
@@ -68,6 +87,7 @@ object PilotTree {
         val lines = ArrayList<String>()
         val entries = ArrayList<Entry>()
         var truncated = false
+        var progress = false
 
         fun visit(node: UiNode, path: List<Int>) {
             if (!node.visible) return
@@ -82,13 +102,18 @@ object PilotTree {
                         ?.let { "#$it" },
                 maxText
             )
-            val listed = label.isNotEmpty() || node.clickable || node.editable || node.scrollable
+            if (node.className.contains("ProgressBar")) progress = true
+            // Unlabeled focusable leaves are D-pad icon buttons (e.g. a side menu of icons): keep them reachable.
+            val listed = label.isNotEmpty() || node.clickable || node.editable || node.scrollable ||
+                (node.focusable && node.childCount == 0)
             if (listed) {
                 val n = entries.size + 1
                 entries.add(
                     Entry(
                         n, path, label, node.clickable, node.editable, node.scrollable,
-                        node.left, node.top, node.right, node.bottom
+                        node.left, node.top, node.right, node.bottom,
+                        node.text.orEmpty().trim(), node.contentDescription.orEmpty().trim(),
+                        node.viewId?.substringAfter(":id/").orEmpty(), shortClass(node.className), node.focusable
                     )
                 )
                 lines.add("$n|${shortClass(node.className)}|$label|${flags(node)}|${node.left},${node.top},${node.right},${node.bottom}")
@@ -105,6 +130,6 @@ object PilotTree {
         }
 
         visit(root, emptyList())
-        return Result(lines, entries, truncated)
+        return Result(lines, entries, truncated, progress, root.right - root.left, root.bottom - root.top)
     }
 }

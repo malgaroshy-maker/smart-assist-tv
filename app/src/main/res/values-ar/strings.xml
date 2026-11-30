@@ -274,7 +274,7 @@
 
     <!-- 1.2: App Pilot -->
     <string name="pilot_service_label">طيار المساعد الذكي</string>
-    <string name="pilot_service_description">يسمح للمساعد الذكي بقراءة شاشة تطبيقات مثل آية تي في والضغط على الأزرار نيابةً عنك، فقط عندما تطلب منه إيجاد مباراة أو فيلم أو مسلسل. لا يفعل شيئًا غير ذلك.</string>
+    <string name="pilot_service_description">يسمح للمساعد الذكي بقراءة شاشة تطبيقات مثل آية ودراما لايف وأوسكار والضغط على الأزرار نيابةً عنك عندما تطلب مباراة أو فيلمًا أو قناة. كما يغلق الإعلانات المنبثقة في هذه التطبيقات الثلاثة، ويقرأ قوائمها لبناء فهرس بحث فقط عندما يكون التلفاز خاملًا. لا يلمس أبدًا أزرار التحميل أو التثبيت أو الدفع أو تسجيل الدخول.</string>
     <string name="pilot_not_enabled">خدمة الطيار غير مفعلة. فعّل طيار المساعد الذكي من إعدادات سهولة الاستخدام.</string>
     <string name="pilot_started">جارٍ فتح %1$s…</string>
     <string name="pilot_opened">فتحت %1$s… أدور على: %2$s</string>
@@ -307,4 +307,26 @@
     <string name="kind_movie">فيلم</string>
     <string name="kind_series">مسلسل</string>
     <string name="kind_live">مباشر</string>
+
+    <!-- 1.3: sources, health, pop-ups, matches -->
+    <string name="src_wizzi">Wizzi</string>
+    <string name="src_aya">آية</string>
+    <string name="src_drama">دراما لايف</string>
+    <string name="src_oscar">أوسكار</string>
+    <string name="src_live_tag">مباشر</string>
+    <string name="src_down_tag">لا تعمل الآن</string>
+    <string name="source_pick_title">أين تريد مشاهدة %1$s؟</string>
+    <string name="source_pick_spoken">وجدت %1$s في أكثر من مكان. قل الأول أو الثاني.</string>
+    <string name="source_down">%1$s لا تعمل الآن.</string>
+    <string name="source_offer">%1$s لا تعمل الآن. أقدر أجرب %2$s بدلها. قل الأول.</string>
+    <string name="app_status_title">حالة التطبيقات</string>
+    <string name="app_status_ok">%1$s تعمل بشكل طبيعي.</string>
+    <string name="app_status_down">%1$s لا تعمل الآن. سأجربها مرة أخرى بعد %2$d دقيقة.</string>
+    <string name="pilot_unsafe_screen">فتح %1$s شاشة تحميل أو تثبيت. رجعت للخلف وتوقفت.</string>
+    <string name="popups_on">إغلاق الإعلانات المنبثقة تلقائيًا مفعّل.</string>
+    <string name="popups_off">إغلاق الإعلانات المنبثقة تلقائيًا متوقف.</string>
+    <string name="matches_indexing">جارٍ قراءة قائمة المباريات من %1$s…</string>
+    <string name="matches_list_title">مباريات %1$s</string>
+    <string name="matches_list_spoken">مباريات %1$s: %2$s.</string>
+    <string name="matches_list_empty">لم أستطع قراءة قائمة المباريات من %1$s. حاول بعد دقيقة.</string>
 </resources>

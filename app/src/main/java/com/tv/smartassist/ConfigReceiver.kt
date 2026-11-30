@@ -175,6 +175,22 @@ class ConfigReceiver : BroadcastReceiver() {
                 }
             }
 
+            ACTION_RUN_INDEX -> {
+                // adb shell am broadcast -a com.tv.smartassist.RUN_INDEX -n com.tv.smartassist/.ConfigReceiver
+                //   [--es pkg aya|drama|oscar|<package>] [--ez matches true]
+                // Ignores the idle rule and the stop-on-input rule; needs the accessibility service.
+                val appCtx = context.applicationContext
+                val onlyPkg = AppIndexer.shortToPkg(intent.getStringExtra("pkg"))
+                val matchesOnly = intent.getBooleanExtra("matches", false)
+                val started = AppIndexer.start(appCtx, force = true, onlyPkg = onlyPkg, matchesOnly = matchesOnly)
+                Log.i(TAG, "RUN_INDEX pkg=${onlyPkg ?: "all"} matchesOnly=$matchesOnly started=${started != null}")
+            }
+
+            ACTION_CLEAR_RECIPES -> {
+                RecipeStore.clearLearned(context.applicationContext, intent.getStringExtra("pkg"))
+                Log.i(TAG, "CLEAR_RECIPES done")
+            }
+
             ACTION_CLEAR_REMINDERS -> {
                 val app = context.applicationContext
                 for (r in Reminders.list(app)) Reminders.remove(app, r.id)
@@ -205,6 +221,8 @@ class ConfigReceiver : BroadcastReceiver() {
         const val ACTION_FIND_EPG = "com.tv.smartassist.FIND_EPG"
         const val ACTION_REFRESH_WIZZI = "com.tv.smartassist.REFRESH_WIZZI"
         const val ACTION_CLEAR_REMINDERS = "com.tv.smartassist.CLEAR_REMINDERS"
+        const val ACTION_CLEAR_RECIPES = "com.tv.smartassist.CLEAR_RECIPES"
+        const val ACTION_RUN_INDEX = "com.tv.smartassist.RUN_INDEX"
         const val ACTION_TEST_TEXT = "com.tv.smartassist.TEST_TEXT"
         private const val TAG = "SmartAssistConfig"
     }

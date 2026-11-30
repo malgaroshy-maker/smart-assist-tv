@@ -19,6 +19,8 @@ class SmartAssistApp : Application() {
         EpgManager.warmUp(this)
         MovieCatalog.warmUp(this)
         TeamSync.ensureScheduled(this)
+        AppIndexer.ensureScheduled(this)
+        PopupWatcher.loadSettings(this)
         GeminiClient.warmUp()
         Handler(Looper.getMainLooper()).post { tts }
         // After standby the Wi-Fi reconnects and pooled sockets are dead: reset them when the screen comes back.
@@ -47,6 +49,8 @@ class SmartAssistApp : Application() {
             WizziCatalog.trim()
             MovieCatalog.trim()
             PosterCache.clear()
+            AppIndex.trim()
+            RecipeStore.trim()
         }
     }
 

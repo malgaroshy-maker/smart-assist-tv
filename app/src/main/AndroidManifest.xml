@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
@@ -165,6 +166,11 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <!-- Idle-time indexer tick (every ~15 min); the receiver only checks timestamps and the idle rule. -->
+        <receiver
+            android:name=".IndexReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
@@ -189,6 +195,8 @@
                 <action android:name="com.tv.smartassist.REFRESH_WIZZI" />
                 <action android:name="com.tv.smartassist.TEST_TEXT" />
                 <action android:name="com.tv.smartassist.CLEAR_REMINDERS" />
+                <action android:name="com.tv.smartassist.CLEAR_RECIPES" />
+                <action android:name="com.tv.smartassist.RUN_INDEX" />
             </intent-filter>
         </receiver>
     </application>

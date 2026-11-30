@@ -26,6 +26,8 @@ object AppCatalog {
         "com.ytv.pronew" to "Yacine TV, ياسين تيفي, ياسين تي في, ytv",
         "com.live.ayatvpro" to "AYA, Aya TV, Aya TV Pro, آية تيفي, اية تي في",
         "com.sneig.livedrama" to "Drama Live, Live Drama, لايف دراما, دراما لايف",
+        "com.drama.mp4" to "Oscar, Oscar TV, أوسكار, اوسكار, اوسكار تيفي, أوسكار تي في",
+        "com.tdm.manager" to "TDM, تي دي ام",
         "com.nst.iptvsmarterstvbox" to "IPTV Smarters, Smarters, سمارترز, ايبي تيفي",
         "net.mbc.shahidTV" to "Mouse Toggle, MATVT, الماوس, الفأرة, المؤشر",
         "org.videolan.vlc" to "VLC, في ال سي, مشغل الفيديو",

@@ -10,8 +10,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * Lets [AppPilot] read the active window and act on its nodes. It is idle unless a pilot task is running
- * ([active]) and keeps no reference to any node tree: every call fetches the root, serializes or acts, and recycles.
+ * Lets [AppPilot] read the active window and act on its nodes. It is idle unless a pilot task ([active]), an
+ * index run ([indexing]) or a pop-up window of AYA / Drama Live / Oscar is active, and keeps no reference to any node tree: every call fetches the root, serializes or acts, and recycles.
  *
  * dispatchGesture is deliberately not used (this TV's firmware ignores gesture taps); coordinate taps go
  * through LocalAdb ("input tap").
@@ -21,11 +21,34 @@ class PilotAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        PopupWatcher.loadSettings(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!active) return // cheap no-op when no pilot task is running
-        lastChangeMs = SystemClock.uptimeMillis()
+        if (active || indexing) lastChangeMs = SystemClock.uptimeMillis()
+        // Pop-up closing: only for the three apps in front, only for a short window after they appear.
+        val ev = event ?: return
+        if (PopupWatcher.enabled) {
+            val pkg = ev.packageName?.toString() ?: return
+            if (pkg in PilotSafety.THIRD_PARTY) PopupWatcher.onEvent(this, pkg, ev.eventType)
+        }
+    }
+
+    /** Only delivered while the indexer asked for key events: any key press stops an idle-time index run at once. */
+    override fun onKeyEvent(event: android.view.KeyEvent?): Boolean {
+        if (indexing) AppIndexer.onUserInput("key")
+        return false
+    }
+
+    /** Turns key filtering on only while an index run is active (the service sees no keys otherwise). */
+    fun setKeyWatch(on: Boolean) {
+        try {
+            val info = serviceInfo ?: return
+            info.flags = if (on) info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+            else info.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
+            serviceInfo = info
+        } catch (_: Exception) {
+        }
     }
 
     override fun onInterrupt() {}
@@ -33,6 +56,8 @@ class PilotAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         if (instance === this) instance = null
         active = false
+        indexing = false
+        PopupWatcher.stop()
         return super.onUnbind(intent)
     }
 
@@ -188,6 +213,8 @@ class PilotAccessibilityService : AccessibilityService() {
 
     fun back(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
+    fun home(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+
     companion object {
         const val COMPONENT = "com.tv.smartassist/.PilotAccessibilityService"
 
@@ -198,6 +225,10 @@ class PilotAccessibilityService : AccessibilityService() {
         /** True only while a pilot task runs; the service ignores events otherwise. */
         @Volatile
         var active = false
+
+        /** True while the idle-time indexer is running (the service tracks screen changes for it). */
+        @Volatile
+        var indexing = false
 
         @Volatile
         var lastChangeMs = 0L

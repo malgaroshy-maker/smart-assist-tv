@@ -21,6 +21,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -269,7 +270,9 @@ class AssistantController(
         tvTranscript?.text = "“${decision.transcript}”"
         tvTranscript?.visibility = View.VISIBLE
         // Any new command other than another pilot task stops a running App Pilot.
-        if (decision.action != "app_pilot" && AppPilot.isRunning()) AppPilot.cancel()
+        if (decision.action != "app_pilot" && decision.action != "app_status" && decision.action != "popups_toggle" &&
+            decision.action != "pick_item" && AppPilot.isRunning()
+        ) AppPilot.cancel()
 
         when (decision.action) {
             "play_live_channel" -> handleLiveChannelAction(decision)
@@ -293,6 +296,9 @@ class AssistantController(
             "team_results" -> handleTeamResults(decision)
             "standings" -> handleStandings(decision)
             "app_pilot" -> handleAppPilot(decision, apps)
+            "app_status" -> handleAppStatus(decision, apps)
+            "app_matches" -> handleAppMatches(decision, apps)
+            "popups_toggle" -> handlePopupsToggle(decision)
 
             "web_search", "deep_answer" -> {
                 val isWeb = decision.action == "web_search"
@@ -334,6 +340,7 @@ class AssistantController(
     private suspend fun handleLiveChannelAction(decision: GeminiClient.AssistantDecision) {
         val query = decision.query.ifBlank { decision.transcript }
         val prefer4k = !decision.param.equals("hd", ignoreCase = true)
+        if (tryChooseSource(decision, "live", query)) return
         setStatus(s(R.string.tuning, query))
         var channel = WizziCatalog.findLiveChannel(context, query, prefer4k = prefer4k)
         if (channel == null) {
@@ -380,6 +387,7 @@ class AssistantController(
         }
 
         val hits = EpgManager.searchSchedule(context, query).distinctBy { it.programme.title.trim().lowercase() }
+        if (shouldPlay && channel == null && tryChooseSource(decision, "match", query)) return
         if (hits.isEmpty() && shouldPlay && PilotAccessibilityService.isConnected()) {
             // Not on Wizzi: try the match inside AYA TV when it is installed.
             val aya = AppCatalog.getInstalledApps(context).firstOrNull { it.packageName == "com.live.ayatvpro" }
@@ -603,7 +611,19 @@ class AssistantController(
             ?: Regex("(?:e|episode)\\s*(\\d+)").find(normTranscript))
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
 
+        val plainTitle = query.isNotEmpty() && !query.equals("_last_", ignoreCase = true) && seasonMatch == null &&
+            epMatch == null && !latest && !forceNext && paramLow.isBlank()
+        if (plainTitle && tryChooseSource(decision, "series", query)) return
+
         val seriesEntry = resolveSeries(query)
+        if (seriesEntry == null && plainTitle) {
+            // The model guessed "series" for a bare title; it may be a film (Wizzi or another app).
+            if (tryChooseSource(decision, "movie", query)) return
+            if (MovieCatalog.findBestMatch(context, query) != null) {
+                handleMovieAction(decision.copy(action = "play_movie"), ConfigStore.getApiKey(context))
+                return
+            }
+        }
         if (seriesEntry == null) {
             showInstantError(
                 if (query.isEmpty()) s(R.string.no_recent_series) else s(R.string.series_not_found, query),
@@ -732,6 +752,7 @@ class AssistantController(
         }
 
         if (shouldPlay && !criteria.equals("random", ignoreCase = true)) {
+            if (tryChooseSource(decision, "movie", criteria)) return
             val directMatch = withContext(Dispatchers.IO) { MovieCatalog.findBestMatch(context, criteria) }
             if (directMatch != null) {
                 startMovie(directMatch, decision.language)
@@ -1160,7 +1181,113 @@ class AssistantController(
             return
         }
         val goal = decision.query.ifBlank { decision.transcript }
+        if (Health.isAppDown(app.packageName)) {
+            // The owner named an app that was marked down: say so and offer the next source (Wizzi first when it has it).
+            val g = Goal.parse(goal)
+            val kind = SourceSearch.requestKind(g.intent)
+            val rows = if (kind == null) emptyList() else
+                SourceSearch.collectRows(context, kind, g.title, decision.language, !headless, setOf(app.packageName)).filter { !it.cand.down }
+            if (rows.isNotEmpty()) {
+                val name = SourceSearch.sourceName(context, app.packageName)
+                showPicker(
+                    s(R.string.source_down, name), rows.take(3).map { it.item },
+                    s(R.string.source_offer, name, SourceSearch.sourceName(context, rows.first().cand.source)), decision.language
+                )
+                return
+            }
+        }
         startPilot(app, goal, decision.language, decision.modelUsed)
+    }
+
+    /** Wizzi + index search: one source plays directly, several (or one app source) go through the picker. */
+    private suspend fun tryChooseSource(decision: GeminiClient.AssistantDecision, kind: String, query: String): Boolean {
+        if (query.isBlank() || !AppIndex.hasData(context)) return false
+        val rows = SourceSearch.collectRows(context, kind, query, decision.language, speak = !headless)
+        return when (val d = SourceRank.decide(rows.map { it.cand })) {
+            SourceRank.Decision.None -> false
+            is SourceRank.Decision.Single -> {
+                if (d.pick.source == SourceRank.WIZZI) {
+                    false // Wizzi only: the normal path (resume prompts, episodes...) handles it
+                } else {
+                    val row = rows.first { it.cand.source == d.pick.source }
+                    hidePicker()
+                    runPicked(row.item)
+                    true
+                }
+            }
+            is SourceRank.Decision.Ask -> {
+                val items = d.rows.mapNotNull { c -> rows.firstOrNull { it.cand.source == c.source }?.item }
+                showPicker(s(R.string.source_pick_title, query), items, s(R.string.source_pick_spoken, query), decision.language)
+                true
+            }
+        }
+    }
+
+    private fun resolveTargets(decision: GeminiClient.AssistantDecision, apps: List<AppCatalog.TvApp>): List<String> {
+        val ident = decision.packageName.ifBlank { decision.player.takeIf { it != "smarttube" }.orEmpty() }
+        if (ident.isBlank()) return PilotSafety.THIRD_PARTY.filter { p -> apps.any { it.packageName == p } }
+        val app = AppCatalog.resolveApp(apps, ident)
+            ?: AppCatalog.resolveApp(apps, AppIndexer.shortToPkg(ident).orEmpty())
+        return if (app == null) emptyList() else listOf(app.packageName)
+    }
+
+    private fun handleAppStatus(decision: GeminiClient.AssistantDecision, apps: List<AppCatalog.TvApp>) {
+        val pkgs = resolveTargets(decision, apps)
+        if (pkgs.isEmpty()) {
+            showInstantError(s(R.string.app_not_found_speak), decision.language)
+            return
+        }
+        val now = System.currentTimeMillis()
+        val lines = pkgs.map { pkg ->
+            val name = if (pkg in PilotSafety.THIRD_PARTY) SourceSearch.sourceName(context, pkg)
+            else apps.firstOrNull { it.packageName == pkg }?.label ?: pkg
+            if (Health.isAppDown(pkg, now)) s(R.string.app_status_down, name, Health.minutesLeft(pkg, now)) else s(R.string.app_status_ok, name)
+        }
+        presentListAndSpeak(s(R.string.app_status_title), lines.joinToString("\n"), lines.joinToString(" "), decision.language)
+    }
+
+    private suspend fun handleAppMatches(decision: GeminiClient.AssistantDecision, apps: List<AppCatalog.TvApp>) {
+        val pkg = resolveTargets(decision, apps).firstOrNull { it in PilotSafety.THIRD_PARTY }
+        if (pkg == null) {
+            showInstantError(s(R.string.app_not_found_speak), decision.language)
+            return
+        }
+        val name = SourceSearch.sourceName(context, pkg)
+        var list = withContext(Dispatchers.IO) { AppIndex.matchesOf(context, pkg) }
+        val fresh = list.maxOfOrNull { it.addedMs }?.let { System.currentTimeMillis() - it < IdlePolicy.MATCH_REFRESH_MS } == true
+        if (!fresh && PilotAccessibilityService.isConnected()) {
+            // Read the app's match page now (the owner asked), then speak it.
+            setStatus(s(R.string.matches_indexing, name))
+            AppPilot.cancel()
+            val j = AppIndexer.start(context, force = true, onlyPkg = pkg, matchesOnly = true)
+            withTimeoutOrNull(120_000L) { j?.join() }
+            list = withContext(Dispatchers.IO) { AppIndex.matchesOf(context, pkg) }
+        }
+        if (list.isEmpty()) {
+            showInstantError(s(R.string.matches_list_empty, name), decision.language)
+            return
+        }
+        val live = s(R.string.src_live_tag)
+        val body = list.take(12).joinToString("\n") { m ->
+            val extra = listOf(m.time, if (m.live) live else "").filter { it.isNotBlank() }.joinToString(" • ")
+            "• " + m.title + (if (extra.isEmpty()) "" else " [$extra]")
+        }
+        val spoken = s(R.string.matches_list_spoken, name, list.take(4).joinToString(", ") { m ->
+            m.title + (if (m.live) " ($live)" else if (m.time.isNotBlank()) " " + m.time else "")
+        })
+        presentListAndSpeak(s(R.string.matches_list_title, name), body, spoken, decision.language)
+    }
+
+    private fun handlePopupsToggle(decision: GeminiClient.AssistantDecision) {
+        val p = decision.param.lowercase().trim()
+        val on = when {
+            p == "on" || p == "enable" || p == "true" -> true
+            p == "off" || p == "disable" || p == "false" -> false
+            else -> !PopupWatcher.enabled
+        }
+        PopupWatcher.setEnabled(context, on)
+        val msg = s(if (on) R.string.popups_on else R.string.popups_off)
+        presentListAndSpeak(msg, msg, msg, decision.language)
     }
 
     private suspend fun startPilot(app: AppCatalog.TvApp, goal: String, language: String, modelUsed: String?) {

@@ -7,6 +7,45 @@ It was built and tested on an Evvoli R4 (Android TV 11, Realtek RTD2851M, 2 GB R
 part of [android-tv-kit](https://github.com/malgaroshy-maker/android-tv-kit), which installs and configures it with
 Claude Code.
 
+## What is new in 1.3.0
+Third-party apps: **AYA TV Pro**, **Drama Live** and **Oscar TV** (needs TDM). All of it uses the App Pilot accessibility
+service (see "Enabling the App Pilot accessibility service" below); nothing runs for other apps.
+- **Recipes (fast path).** Each app and intent (`live_channel`, `match`, `movie`, `series`) has a recipe of selector-based
+  steps (text / description / view id / class, never node numbers). It is replayed first with the title or one keyword
+  substituted; each step must find its selector within 3 s, otherwise the AI pilot continues from that step. Hand-written
+  seeds: Drama Live live channel (closes the pop-up, finds the tile, walks the tabs and scrolls), AYA film/series and match,
+  and a basic Oscar set (live, match, film/series search). A recipe is learned (`recipes.json`) only after a verified success
+  (player hand-off, or a video screen); unsafe labels are never stored.
+- **Idle-time index.** `app_index.json` (about 3,000 strings, loaded lazily, dropped on memory pressure) holds AYA's match
+  list and film/series lists, Drama Live's channel names from every tab, and Oscar's live channels, matches and film/series
+  lists. It runs only when the TV is idle: screen off, or the launcher in front for 10+ minutes, or 02:00-06:00 (then 2+
+  minutes on the launcher, so a late movie is never interrupted). Any key press, screen-on or another app in front stops it
+  at once. Full refresh every 12 h, match lists every 2 h while idle (an alarm tick every ~15 min checks two timestamps).
+- **One search, you choose.** "شغل X" / "play X" looks in Wizzi and in the index. One source plays directly; several show the
+  picker with one row per source (app name, time and LIVE for matches); "الأول / الثاني" works by voice. Naming an app
+  ("على آية", "في أوسكار") skips the question.
+- **Pop-ups close themselves** in those three apps: Drama Live's modder dialog (the ✕, never موقعنا / تليجرام) and its ad
+  card, a generic ✕ / إغلاق / Close rule on ad-like dialogs, and skip/close-only interstitials. Download, install, update,
+  login, Telegram and website controls are never clicked. Voice: "وقف إغلاق الإعلانات" (off) / "شغل إغلاق الإعلانات" (on).
+- **Health check.** A list stuck on a spinner for 20 s or an error text marks the app down for 30 minutes; a video screen with
+  no audio for 20 s marks the channel down. Smart Assist says "X لا تعمل الآن" and offers the next source (Wizzi first when
+  it has the title; answer "الأول"). "هل آية شغالة؟" / "is Drama Live working?" gives a status. "شنو المباريات على أوسكار
+  اليوم" reads the app's match list.
+- **Oscar + TDM.** Aliases أوسكار / اوسكار / Oscar. TDM counts as a player only on a player screen; a TDM download or install
+  screen (download, تحميل, install, تثبيت, %, progress) is unsafe: the pilot goes back twice and reports.
+- Version 1.3.0 (versionCode 4). New permission: `WAKE_LOCK` (index runs only). The accessibility service config now allows
+  key-event filtering, switched on only while an idle index run is active.
+
+### Trying the indexer by hand (adb)
+```
+# all three apps, ignoring the idle rule and the stop-on-input rule (needs the accessibility service)
+adb shell am broadcast -a com.tv.smartassist.RUN_INDEX -n com.tv.smartassist/.ConfigReceiver
+# one app only (aya | drama | oscar | package name), optionally only the match lists
+adb shell am broadcast -a com.tv.smartassist.RUN_INDEX -n com.tv.smartassist/.ConfigReceiver --es pkg aya --ez matches true
+adb shell am broadcast -a com.tv.smartassist.DUMP_PERF -n com.tv.smartassist/.ConfigReceiver && adb logcat -d -s SmartAssistPerfDump
+```
+`INDEX ...`, `PILOT recipe ...`, `PILOT learned recipe ...` and `POPUP close ...` lines in the perf log show what ran.
+
 ## What is new in 1.2.0
 - **Player controls rebuilt.** OK pauses / plays on the first press (VOD and series); nothing can steal OK unless
   you open the control row. Smart seeking: ◄/► = 10 s, hold to speed up (10 s, 30 s after ~1 s, 60 s after ~2 s,
@@ -90,6 +129,8 @@ adb logcat -s SmartAssistTest
 --es text "how did Barcelona do lately" --es lang en   --es text "ترتيب الدوري الإسباني" --es lang ar
 # App Pilot (needs the accessibility service, see above)
 --es text "شغل مباراة برشلونة على آية" --es lang ar   --es text "watch the Real Madrid game on AYA" --es lang en
+# 1.3: sources, health, pop-ups
+--es text "شغل ام بي سي 2 في دراما لايف" --es lang ar   --es text "هل آية شغالة؟" --es lang ar   --es text "وقف إغلاق الإعلانات" --es lang ar
 ```
 
 ## IPTV player compatibility

@@ -281,7 +281,7 @@
 
     <!-- 1.2: App Pilot -->
     <string name="pilot_service_label">Smart Assist Pilot</string>
-    <string name="pilot_service_description">Lets Smart Assist read the screen of apps like AYA TV and press buttons for you, only while you ask it to find a match, movie or series. It does nothing otherwise.</string>
+    <string name="pilot_service_description">Lets Smart Assist read the screen of apps like AYA TV, Drama Live and Oscar and press buttons for you when you ask it to find a match, movie or channel. It also closes pop-up ads in those three apps and, only while the TV is idle, reads their lists to build a search index. It never touches download, install, payment or login buttons.</string>
     <string name="pilot_not_enabled">The Pilot accessibility service is not enabled. Enable Smart Assist Pilot in Accessibility settings.</string>
     <string name="pilot_started">Opening %1$s…</string>
     <string name="pilot_opened">Opened %1$s. Looking for: %2$s</string>
@@ -314,4 +314,26 @@
     <string name="kind_movie">Movie</string>
     <string name="kind_series">Series</string>
     <string name="kind_live">Live</string>
+
+    <!-- 1.3: sources, health, pop-ups, matches -->
+    <string name="src_wizzi">Wizzi</string>
+    <string name="src_aya">AYA</string>
+    <string name="src_drama">Drama Live</string>
+    <string name="src_oscar">Oscar</string>
+    <string name="src_live_tag">LIVE</string>
+    <string name="src_down_tag">not working now</string>
+    <string name="source_pick_title">Where do you want to watch %1$s?</string>
+    <string name="source_pick_spoken">I found %1$s in more than one place. Say the first one or the second one.</string>
+    <string name="source_down">%1$s is not working right now.</string>
+    <string name="source_offer">%1$s is not working right now. I can try %2$s instead. Say the first one.</string>
+    <string name="app_status_title">App status</string>
+    <string name="app_status_ok">%1$s seems to be working.</string>
+    <string name="app_status_down">%1$s is not working right now. I will try it again in %2$d minutes.</string>
+    <string name="pilot_unsafe_screen">%1$s opened a download or install screen. I went back and stopped.</string>
+    <string name="popups_on">Closing pop-up ads automatically is on.</string>
+    <string name="popups_off">Closing pop-up ads automatically is off.</string>
+    <string name="matches_indexing">Reading the match list from %1$s…</string>
+    <string name="matches_list_title">Matches on %1$s</string>
+    <string name="matches_list_spoken">Matches on %1$s: %2$s.</string>
+    <string name="matches_list_empty">I could not read the match list from %1$s. Try again in a minute.</string>
 </resources>
