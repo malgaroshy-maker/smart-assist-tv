@@ -60,9 +60,9 @@ sealed class PilotAction {
  * ask Gemini for the next UI action, execute it, repeat (max 12 steps, 60 s total).
  */
 object AppPilot {
-    const val MAX_STEPS = 15
+    const val MAX_STEPS = 22
     const val APP_START_GRACE_MS = 10_000L
-    const val TOTAL_TIMEOUT_MS = 80_000L
+    const val TOTAL_TIMEOUT_MS = 130_000L
     const val SETTLE_QUIET_MS = 700L
     const val SETTLE_MAX_MS = 3_000L
     private const val TAG = "SmartAssistPilot"
@@ -167,7 +167,7 @@ object AppPilot {
         append(
             "Choose exactly ONE next action: click {n} | type {n, text} (then usually key enter) | key {back|dpad_up|dpad_down|" +
                 "dpad_left|dpad_right|dpad_center|enter} | scroll {n, dir up|down} | wait | done {success, message} | fail {reason}.\n" +
-                "After a type action the app already pressed enter, so look for results next. Never repeat the same action twice. Rules: click the node whose text best matches the goal; use the search field when the title is not visible; " +
+                "After a type action the app already pressed enter, so look for results next. If the screen has only a few nodes (a list is still loading), answer wait. If a search shows no results or an empty list, clear it and search ONE distinctive word of the title (e.g. the first word), or open the matching category (Arabic movies, Turkish series...) and look there; titles may include a year or the word فيلم/مسلسل. Never repeat the same action twice. Rules: click the node whose text best matches the goal; use the search field when the title is not visible; " +
                 "use dpad keys only if clicking has no visible effect; if the requested live match, movie or episode is now " +
                 "playing or its play page is open, answer done with a short message in the reply language; if it cannot be found " +
                 "after trying, answer fail. Never buy, subscribe, log in or allow permissions. Never click ads, download buttons, \"external player\" prompts or links to other apps."
@@ -187,6 +187,7 @@ object AppPilot {
             return
         }
         PilotAccessibilityService.markChange()
+        launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK) // fresh start: no stale downloader/ad screens
         ctx.startActivity(launch)
         say(ctx, Lang.strFor(ctx, language, R.string.pilot_opened, app.label, goal), language, speak)
 
@@ -224,7 +225,7 @@ object AppPilot {
                 finish(ctx, language, speak, Lang.strFor(ctx, language, R.string.pilot_done, app.label))
                 return
             }
-            if (step > 1 && fgPkg != null && fgPkg != app.packageName && fgPkg != ctx.packageName) {
+            if (fgPkg != null && fgPkg != app.packageName && fgPkg != ctx.packageName) {
                 Log.w(TAG, "left target app -> $fgPkg")
                 PerfLog.append(ctx, "PILOT left app -> $fgPkg")
                 if (UNSAFE_PKG.containsMatchIn(fgPkg) || ++leftApp >= 2) {
@@ -269,6 +270,12 @@ object AppPilot {
                 tree.lines.take(4).joinToString(" / ").take(160))
             when (action) {
                 is PilotAction.Done -> {
+                    // Only believe "done" when a player is really up: a handoff app, or a near-empty (video) screen.
+                    val playing = fgPkg in PLAYER_HANDOFF || tree.entries.size <= 2
+                    if (action.success && !playing) {
+                        history.add("done REJECTED: nothing is playing yet (screen still shows a list/loading). Keep going: wait for loading, then open the title")
+                        continue
+                    }
                     val msg = action.message.takeIf { sameScript(it, language) }.orEmpty().ifBlank {
                         Lang.strFor(ctx, language, if (action.success) R.string.pilot_done else R.string.pilot_failed, app.label)
                     }
