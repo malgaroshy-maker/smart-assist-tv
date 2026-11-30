@@ -372,7 +372,15 @@ object AppIndexer {
         if (!s.launch()) return false
         val matches = ArrayList<IndexEntry>()
         // Home: the row of today's match cards.
-        s.snap()?.let { tree -> matches += s.matchEntries(MatchCards.parse(tree.entries.filter { it.centerX < tree.width * 0.82 }), "home") }
+        var featured: List<String> = emptyList()
+        s.snap()?.let { tree ->
+            matches += s.matchEntries(MatchCards.parse(tree.entries.filter { it.centerX < tree.width * 0.82 }), "home")
+            // The featured carousel (upper part of the home page) feeds the "new and trending" row of Smart Assist Home.
+            val matchWords = matches.flatMap { it.title.split(" - ") }.map { TextNorm.normalize(it, expandAliases = false) }.toSet()
+            featured = TitleCollector.titles(
+                tree.entries.filter { it.centerX < tree.width * 0.82 && it.centerY < tree.height * 0.6 }, exclude = matchWords
+            ).take(8)
+        }
         // Football section.
         if (oscarMenu(s, 6)) matches += s.matchEntries(s.matchCards(3), "football")
         s.save(setOf("match"), matches.distinctBy { it.title })
@@ -382,12 +390,13 @@ object AppIndexer {
             s.save(setOf("live"), s.titleEntries(t, "live", "live"))
         }
         val vod = ArrayList<IndexEntry>()
+        vod += s.titleEntries(featured, "vod", "featured")
         for ((n, section) in listOf(3 to "movies", 2 to "series")) {
             if (!oscarMenu(s, n)) continue
             val t = s.collect(3) { tree -> TitleCollector.titles(tree.entries.filter { it.centerX < tree.width * 0.82 }) }
             vod += s.titleEntries(t, "vod", section)
         }
-        s.save(setOf("vod"), vod)
+        s.save(setOf("vod"), vod.distinctBy { TextNorm.normalize(it.title, expandAliases = false) })
         return true
     }
 }

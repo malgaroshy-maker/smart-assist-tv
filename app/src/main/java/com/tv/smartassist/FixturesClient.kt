@@ -90,8 +90,20 @@ object FixturesClient {
         }
     }
 
-    /** ESPN search: first football (sport 600) team result -> (id, display name). */
+    private val teamIdCache = HashMap<String, Pair<Long, Pair<String, String>>>()
+
+    /** ESPN search: first football (sport 600) team result -> (id, display name). Cached for 30 minutes. */
     fun findTeam(query: String): Pair<String, String>? {
+        val ck = query.trim().lowercase()
+        synchronized(teamIdCache) {
+            teamIdCache[ck]?.let { (at, v) -> if (System.currentTimeMillis() - at < CACHE_MS) return v }
+        }
+        val found = findTeamUncached(query)
+        if (found != null) synchronized(teamIdCache) { teamIdCache[ck] = System.currentTimeMillis() to found }
+        return found
+    }
+
+    private fun findTeamUncached(query: String): Pair<String, String>? {
         val root = getJson(
             "https://site.web.api.espn.com/apis/search/v2?limit=10&type=team&query=" + URLEncoder.encode(query, "UTF-8")
         ) ?: return null

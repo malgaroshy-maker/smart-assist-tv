@@ -175,6 +175,32 @@ class ConfigReceiver : BroadcastReceiver() {
                 }
             }
 
+            ACTION_TEST_FALLBACK -> {
+                // adb shell am broadcast -a com.tv.smartassist.TEST_FALLBACK -n com.tv.smartassist/.ConfigReceiver
+                //   --es goal "live match Barcelona" --es pkg com.sneig.livedrama [--es lang ar]
+                // Pretends the pilot failed in <pkg> and runs the real fallback: other sources + the picker overlay.
+                val goal = intent.getStringExtra("goal")?.trim().orEmpty()
+                val pkg = intent.getStringExtra("pkg")?.trim().orEmpty().ifEmpty { PilotSafety.DRAMA }
+                val lang = intent.getStringExtra("lang")?.trim().orEmpty().ifEmpty { "ar" }
+                if (goal.isEmpty()) return
+                val app = context.applicationContext
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val found = SourceSearch.fallbackAfterFailure(
+                            app, Goal.parse(goal), pkg, lang, speak = true,
+                            noneText = Lang.strFor(app, lang, R.string.pilot_failed, SourceSearch.sourceName(app, pkg)),
+                            showOverlay = true
+                        )
+                        Log.i(TAG, "TEST_FALLBACK goal='$goal' failed=$pkg found=$found")
+                    } catch (e: Exception) {
+                        Log.w(TAG, "TEST_FALLBACK failed: ${Redact.text(e.message)}")
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
             ACTION_RUN_INDEX -> {
                 // adb shell am broadcast -a com.tv.smartassist.RUN_INDEX -n com.tv.smartassist/.ConfigReceiver
                 //   [--es pkg aya|drama|oscar|<package>] [--ez matches true]
@@ -224,6 +250,7 @@ class ConfigReceiver : BroadcastReceiver() {
         const val ACTION_CLEAR_RECIPES = "com.tv.smartassist.CLEAR_RECIPES"
         const val ACTION_RUN_INDEX = "com.tv.smartassist.RUN_INDEX"
         const val ACTION_TEST_TEXT = "com.tv.smartassist.TEST_TEXT"
+        const val ACTION_TEST_FALLBACK = "com.tv.smartassist.TEST_FALLBACK"
         private const val TAG = "SmartAssistConfig"
     }
 }

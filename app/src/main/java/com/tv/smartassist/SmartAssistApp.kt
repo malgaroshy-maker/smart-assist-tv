@@ -1,5 +1,7 @@
 package com.tv.smartassist
 
+import kotlinx.coroutines.launch
+
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +24,7 @@ class SmartAssistApp : Application() {
         AppIndexer.ensureScheduled(this)
         PopupWatcher.loadSettings(this)
         GeminiClient.warmUp()
+        ensureAssistantBinding()
         Handler(Looper.getMainLooper()).post { tts }
         // After standby the Wi-Fi reconnects and pooled sockets are dead: reset them when the screen comes back.
         registerReceiver(object : android.content.BroadcastReceiver() {
@@ -39,6 +42,22 @@ class SmartAssistApp : Application() {
                 override fun onAvailable(network: android.net.Network) { GeminiClient.resetConnections() }
             })
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Updating the app can clear the system assistant binding (the remote's mic button then does nothing).
+     * Restore it through the TV's local adb whenever the process starts (boot, update, first use).
+     */
+    private fun ensureAssistantBinding() {
+        val me = "$packageName/.AssistantVoiceInteractionService"
+        val cur = android.provider.Settings.Secure.getString(contentResolver, "voice_interaction_service").orEmpty()
+        if (cur.endsWith("AssistantVoiceInteractionService") && cur.startsWith(packageName)) return
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val ok = LocalAdb.shell(this@SmartAssistApp,
+                "settings put secure voice_interaction_service $me; settings put secure assistant $me; " +
+                    "settings put secure voice_recognition_service $packageName/.AssistantRecognitionService")
+            PerfLog.append(this@SmartAssistApp, "ASSIST binding restored=$ok (was '$cur')")
         }
     }
 

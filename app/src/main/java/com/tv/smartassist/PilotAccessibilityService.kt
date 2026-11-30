@@ -8,6 +8,12 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.util.Log
+import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Lets [AppPilot] read the active window and act on its nodes. It is idle unless a pilot task ([active]), an
@@ -22,31 +28,84 @@ class PilotAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         PopupWatcher.loadSettings(this)
+        AutoStop.loadSettings(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (active || indexing) lastChangeMs = SystemClock.uptimeMillis()
-        // Pop-up closing: only for the three apps in front, only for a short window after they appear.
         val ev = event ?: return
-        if (PopupWatcher.enabled) {
-            val pkg = ev.packageName?.toString() ?: return
-            if (pkg in PilotSafety.THIRD_PARTY) PopupWatcher.onEvent(this, pkg, ev.eventType)
+        val pkg = ev.packageName?.toString() ?: return
+        // Auto-stop: only window-state changes tell which app is in front (cheap: no tree access).
+        if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            try { AutoStop.onWindow(this, pkg, ev.className?.toString()) } catch (_: Exception) {}
         }
+        // Pop-up closing: only for the three apps in front, only for a short window after they appear.
+        if (PopupWatcher.enabled && pkg in PilotSafety.THIRD_PARTY) PopupWatcher.onEvent(this, pkg, ev.eventType)
     }
 
-    /** Only delivered while the indexer asked for key events: any key press stops an idle-time index run at once. */
+    private val longPress = LongPressTracker()
+    private val keyHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val longPressTimer = Runnable {
+        if (longPress.onTimer(SystemClock.uptimeMillis())) onBackLongPress()
+    }
+
+    /**
+     * Key filtering is always on (flagRequestFilterKeyEvents) for two jobs: any key stops an idle-time index run, and
+     * a long press on Back (>= 800 ms) force-stops the app that plays sound / the foreground app. This method NEVER
+     * consumes a key (always false), so apps, Key Mapper and the MATVT pointer see every key exactly as before.
+     */
     override fun onKeyEvent(event: android.view.KeyEvent?): Boolean {
+        val e = event ?: return false
         if (indexing) AppIndexer.onUserInput("key")
+        if (e.keyCode != android.view.KeyEvent.KEYCODE_BACK) return false
+        try {
+            when (e.action) {
+                android.view.KeyEvent.ACTION_DOWN -> {
+                    if (e.repeatCount == 0 || e.isLongPress) PerfLog.append(applicationContext, "KEY back down rc=${e.repeatCount} long=${e.isLongPress}")
+                    val fire = longPress.onDown(e.downTime, e.eventTime, e.repeatCount, e.isLongPress)
+                    if (e.repeatCount == 0) {
+                        keyHandler.removeCallbacks(longPressTimer)
+                        keyHandler.postDelayed(longPressTimer, LongPressTracker.THRESHOLD_MS + 20L)
+                    }
+                    if (fire) onBackLongPress()
+                }
+                android.view.KeyEvent.ACTION_UP -> {
+                    keyHandler.removeCallbacks(longPressTimer)
+                    longPress.onUp()
+                }
+            }
+        } catch (_: Exception) {
+        }
         return false
     }
 
-    /** Turns key filtering on only while an index run is active (the service sees no keys otherwise). */
+    private fun onBackLongPress() {
+        keyHandler.removeCallbacks(longPressTimer)
+        val ctx = applicationContext
+        val fg = foregroundPackage()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val stopped = AppStopper.stopForLongPress(ctx, fg)
+                val msg = if (stopped.isEmpty()) Lang.strFor(ctx, "ar", R.string.stop_longpress_none)
+                else Lang.strFor(ctx, "ar", R.string.stop_longpress_done, stopped.joinToString("، ") { BidiText.isolate(AppStopper.label(ctx, it)) })
+                PerfLog.append(ctx, "LONGPRESS back -> stopped=${stopped.joinToString(",")} fg=$fg")
+                withContext(Dispatchers.Main) { Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show() }
+            } catch (e: Exception) {
+                Log.w("SmartAssistStop", "long-press stop failed: ${Redact.text(e.message)}")
+            }
+        }
+    }
+
+    /** The key filter is permanent now (see the service config); kept so the indexer calls still compile. */
+    @Suppress("UNUSED_PARAMETER")
     fun setKeyWatch(on: Boolean) {
         try {
             val info = serviceInfo ?: return
-            info.flags = if (on) info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
-            else info.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
-            serviceInfo = info
+            val f = android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+            if (info.flags and f == 0) {
+                info.flags = info.flags or f
+                serviceInfo = info
+            }
         } catch (_: Exception) {
         }
     }
@@ -57,6 +116,7 @@ class PilotAccessibilityService : AccessibilityService() {
         if (instance === this) instance = null
         active = false
         indexing = false
+        keyHandler.removeCallbacks(longPressTimer)
         PopupWatcher.stop()
         return super.onUnbind(intent)
     }

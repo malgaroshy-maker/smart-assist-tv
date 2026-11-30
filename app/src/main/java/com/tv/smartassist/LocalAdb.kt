@@ -57,6 +57,32 @@ object LocalAdb {
         } ?: false
     }
 
+    /** Runs [cmd] and returns its output (null when adb is unavailable or the command timed out). */
+    suspend fun exec(ctx: Context, cmd: String, timeoutMs: Long = 20_000L, maxBytes: Int = 1_000_000): String? = withContext(Dispatchers.IO) {
+        withTimeoutOrNull(timeoutMs) {
+            try {
+                val out = java.io.ByteArrayOutputStream()
+                Socket("127.0.0.1", 5555).use { sock ->
+                    val conn = AdbConnection.create(sock, crypto(ctx.applicationContext))
+                    conn.connect()
+                    val stream = conn.open("shell:$cmd")
+                    try {
+                        while (!stream.isClosed && out.size() < maxBytes) {
+                            val chunk = stream.read() ?: break
+                            out.write(chunk)
+                        }
+                    } catch (_: Exception) {
+                    }
+                    try { conn.close() } catch (_: Exception) {}
+                }
+                out.toString("UTF-8")
+            } catch (e: Exception) {
+                Log.w(TAG, "local adb exec failed ($cmd): ${e.message}")
+                null
+            }
+        }
+    }
+
     /** Opens a connection once so the "Allow USB debugging?" prompt appears while the user is watching. */
     suspend fun prime(ctx: Context) = shell(ctx, "true", 45_000L)
 

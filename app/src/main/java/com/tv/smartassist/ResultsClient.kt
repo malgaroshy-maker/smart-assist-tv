@@ -205,7 +205,15 @@ object ResultsClient {
 
     private val standingsCache = HashMap<String, Pair<Long, Standings>>()
 
+    private val resultsCache = HashMap<String, Pair<Long, Pair<String, List<MatchResult>>>>()
+    private const val CACHE_MS = 30 * 60_000L
+
+    /** Cached for 30 minutes per team (the Home screen asks again on every visit). */
     suspend fun lastResults(teamQuery: String, max: Int = 5): Pair<String, List<MatchResult>>? = withContext(Dispatchers.IO) {
+        val ck = teamQuery.trim().lowercase() + "|" + max
+        synchronized(resultsCache) {
+            resultsCache[ck]?.let { (at, v) -> if (System.currentTimeMillis() - at < CACHE_MS) return@withContext v }
+        }
         try {
             val (teamId, teamName) = FixturesClient.findTeam(teamQuery) ?: return@withContext null
             val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/$teamId/schedule"
@@ -215,7 +223,9 @@ object ResultsClient {
                     if (!r.isSuccessful) return@withContext null
                     r.body?.string().orEmpty()
                 }
-            teamName to parseResults(body, teamId, teamName, System.currentTimeMillis(), max)
+            val res = teamName to parseResults(body, teamId, teamName, System.currentTimeMillis(), max)
+            synchronized(resultsCache) { resultsCache[ck] = System.currentTimeMillis() to res }
+            res
         } catch (e: Exception) {
             Log.w(TAG, "results failed for '$teamQuery': ${e.message}")
             null
@@ -224,7 +234,7 @@ object ResultsClient {
 
     suspend fun standings(slug: String): Standings? = withContext(Dispatchers.IO) {
         synchronized(standingsCache) {
-            standingsCache[slug]?.let { (at, v) -> if (System.currentTimeMillis() - at < 20 * 60_000L) return@withContext v }
+            standingsCache[slug]?.let { (at, v) -> if (System.currentTimeMillis() - at < CACHE_MS) return@withContext v }
         }
         try {
             val url = "https://site.api.espn.com/apis/v2/sports/soccer/$slug/standings"

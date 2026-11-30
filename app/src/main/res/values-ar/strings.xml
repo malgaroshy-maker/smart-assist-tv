@@ -274,7 +274,7 @@
 
     <!-- 1.2: App Pilot -->
     <string name="pilot_service_label">طيار المساعد الذكي</string>
-    <string name="pilot_service_description">يسمح للمساعد الذكي بقراءة شاشة تطبيقات مثل آية ودراما لايف وأوسكار والضغط على الأزرار نيابةً عنك عندما تطلب مباراة أو فيلمًا أو قناة. كما يغلق الإعلانات المنبثقة في هذه التطبيقات الثلاثة، ويقرأ قوائمها لبناء فهرس بحث فقط عندما يكون التلفاز خاملًا. لا يلمس أبدًا أزرار التحميل أو التثبيت أو الدفع أو تسجيل الدخول.</string>
+    <string name="pilot_service_description">يسمح للمساعد الذكي بقراءة شاشة تطبيقات مثل آية ودراما لايف وأوسكار والضغط على الأزرار نيابةً عنك عندما تطلب مباراة أو فيلمًا أو قناة. كما يغلق الإعلانات المنبثقة في هذه التطبيقات الثلاثة، ويقرأ قوائمها لبناء فهرس بحث فقط عندما يكون التلفاز خاملًا. لا يلمس أبدًا أزرار التحميل أو التثبيت أو الدفع أو تسجيل الدخول. ويعرف أيضًا أي تطبيق في المقدمة، فيمكن للضغط المطوّل على زر الرجوع إغلاق التطبيق الذي يشغّل الصوت، ويُغلق التطبيق الذي تخرج منه بعد 30 ثانية (لا يُغلق SmartTube وVLC تلقائيًا). ولا يعترض أي ضغطة زر.</string>
     <string name="pilot_not_enabled">خدمة الطيار غير مفعلة. فعّل طيار المساعد الذكي من إعدادات سهولة الاستخدام.</string>
     <string name="pilot_started">جارٍ فتح %1$s…</string>
     <string name="pilot_opened">فتحت %1$s… أدور على: %2$s</string>
@@ -292,7 +292,7 @@
     <string name="home_search_none">لا نتائج لـ \"%1$s\"</string>
     <string name="home_continue">أكمل المشاهدة</string>
     <string name="home_sports_live">رياضة مباشرة الآن</string>
-    <string name="home_teams">فرقي: المباريات القادمة</string>
+    <string name="home_teams">فرقي</string>
     <string name="home_favs">القنوات المفضلة</string>
     <string name="home_movies">أفلام مقترحة</string>
     <string name="home_series">مسلسلات</string>
@@ -329,4 +329,40 @@
     <string name="matches_list_title">مباريات %1$s</string>
     <string name="matches_list_spoken">مباريات %1$s: %2$s.</string>
     <string name="matches_list_empty">لم أستطع قراءة قائمة المباريات من %1$s. حاول بعد دقيقة.</string>
+
+    <!-- 1.4: Netflix-style Home, close apps fully, fallback after failure -->
+    <string name="home_today">مباريات اليوم</string>
+    <string name="home_new">جديد ورائج</string>
+    <string name="home_play">▶ تشغيل</string>
+    <string name="home_more">المزيد</string>
+    <string name="home_close">إغلاق</string>
+    <string name="hero_team_live">فريقك يلعب الآن</string>
+    <string name="hero_big_live">مباشر الآن</string>
+    <string name="hero_unfinished">أكمل من حيث توقفت</string>
+    <string name="hero_new_film">فيلم جديد</string>
+    <string name="home_team_next">التالية: %1$s • %2$s</string>
+    <string name="home_team_last">آخر نتيجة: %1$s (%2$s)</string>
+    <string name="home_team_last_plain">آخر نتيجة: %1$s</string>
+    <string name="home_team_pos">المركز %1$d • %2$d نقطة</string>
+    <string name="home_team_no_data">لا توجد بيانات بعد</string>
+    <string name="home_next3">المباريات القادمة</string>
+    <string name="home_last3">آخر النتائج</string>
+    <string name="home_top5">ترتيب الدوري (أول 5)</string>
+    <string name="home_now_prog">الآن: %1$s</string>
+    <string name="list_separator">"، "</string>
+    <string name="fallback_found">ما لقيته في %1$s، موجود في %2$s.</string>
+    <string name="stop_longpress_done">تم إيقاف %1$s</string>
+    <string name="stop_longpress_none">لا يوجد تطبيق لإيقافه هنا</string>
+    <string name="stop_playing_now">يشتغل الصوت الآن: %1$s.</string>
+    <string name="stop_playing_unknown">هناك صوت يشتغل لكنني لم أعرف أي تطبيق.</string>
+    <string name="stop_none_playing">لا يوجد شيء يشتغل الآن.</string>
+    <string name="stop_working">جارٍ الإغلاق…</string>
+    <string name="stop_all_done">تم إغلاق %1$d تطبيق.</string>
+    <string name="stop_nothing">لا يوجد ما يُغلق.</string>
+    <string name="stop_done">تم إيقاف %1$s.</string>
+    <string name="stop_protected">لا أغلق %1$s أبدًا.</string>
+    <string name="stop_failed">لم أستطع إغلاقه. تحقق من إذن adb المحلي.</string>
+    <string name="autostop_on">الإيقاف التلقائي مفعّل: يُغلق التطبيق بعد 30 ثانية من الخروج منه إذا كان لا يزال يشتغل.</string>
+    <string name="autostop_off">الإيقاف التلقائي متوقف.</string>
+    <string name="own_player_label">مشغل Smart Assist</string>
 </resources>

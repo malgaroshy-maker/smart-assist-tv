@@ -57,3 +57,9 @@ object SourceRank {
         return if (use.size == 1) Decision.Single(use.first()) else Decision.Ask(use)
     }
 }
+
+/** Which sources are offered after the App Pilot failed in [failedSource]: working ones only, ranked, at most [max]. */
+object FallbackPick {
+    fun select(cands: List<SourceRank.Candidate>, failedSource: String, max: Int = 3): List<SourceRank.Candidate> =
+        SourceRank.rank(cands.filter { it.source != failedSource && !it.down }).take(max)
+}

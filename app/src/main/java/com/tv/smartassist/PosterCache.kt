@@ -27,29 +27,35 @@ object PosterCache {
         cache.evictAll()
     }
 
-    fun load(packedUrl: String, view: ImageView) {
+    /**
+     * Loads [packedUrl] into [view], decoded to about [targetWidth] px (RGB_565). A request whose view was recycled to
+     * another card before its turn comes is dropped without a download (posters load for visible cards only).
+     */
+    fun load(packedUrl: String, view: ImageView, targetWidth: Int = TARGET_WIDTH) {
         val url = Posters.unpack(packedUrl)
-        view.tag = url
+        val key = if (targetWidth == TARGET_WIDTH) url else "$url@$targetWidth"
+        view.tag = key
         view.setImageDrawable(null)
         if (url.isEmpty()) return
-        cache.get(url)?.let {
+        cache.get(key)?.let {
             view.setImageBitmap(it)
             return
         }
         executor.execute {
+            if (view.tag != key) return@execute
             val bmp = try {
-                fetch(url)
+                fetch(url, targetWidth)
             } catch (_: Throwable) {
                 null
             }
             if (bmp != null) {
-                cache.put(url, bmp)
-                main.post { if (view.tag == url) view.setImageBitmap(bmp) }
+                cache.put(key, bmp)
+                main.post { if (view.tag == key) view.setImageBitmap(bmp) }
             }
         }
     }
 
-    private fun fetch(url: String): Bitmap? {
+    private fun fetch(url: String, targetWidth: Int): Bitmap? {
         val req = Request.Builder().url(url).get().build()
         val bytes = XtreamClient.posterClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
@@ -61,7 +67,7 @@ object PosterCache {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0) return null
         var sample = 1
-        while (bounds.outWidth / (sample * 2) >= TARGET_WIDTH) sample *= 2
+        while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.RGB_565

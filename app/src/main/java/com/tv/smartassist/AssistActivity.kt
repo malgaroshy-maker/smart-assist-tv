@@ -35,12 +35,23 @@ class AssistActivity : Activity() {
     }
 
     private fun launchFlow() {
+        // A picker handed over by Home or by the pilot fallback (items travel through PickerHub, not the intent).
+        val token = intent?.getStringExtra(PickerHub.EXTRA_TOKEN)
+        if (token != null) {
+            intent?.removeExtra(PickerHub.EXTRA_TOKEN)
+            val payload = PickerHub.take(token)
+            if (payload != null) {
+                controller?.showExternalPicker(payload.title, payload.items, payload.spoken, payload.language)
+                return
+            }
+        }
         val test = TestHook.take()
         if (test != null) controller?.startText(test.first, test.second) else controller?.start()
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        setIntent(intent)
         launchFlow()
     }
 

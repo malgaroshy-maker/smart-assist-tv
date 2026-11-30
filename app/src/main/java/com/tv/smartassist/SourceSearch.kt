@@ -57,16 +57,18 @@ object SourceSearch {
         val extra = listOf(e.time, e.section.takeIf { kind != "match" && it.isNotBlank() && it != "lists" && it != "home" }.orEmpty())
             .filter { it.isNotBlank() }.joinToString(" • ")
         val goal = goalPrefix(kind) + " " + e.title
-        return PickerItem(e.title, subtitle(ctx, e.pkg, extra, e.live, down)) {
-            if (!PilotAccessibilityService.isConnected()) {
-                val msg = Lang.strFor(ctx, language, R.string.pilot_not_enabled)
-                TvActionExecutor.ExecutionResult(false, msg, msg)
-            } else {
-                AppPilot.start(ctx, app, goal, language, speak)
-                TvActionExecutor.ExecutionResult(true, Lang.strFor(ctx, language, R.string.pilot_started, app.label))
-            }
-        }
+        return PickerItem(e.title, subtitle(ctx, e.pkg, extra, e.live, down)) { pilotResult(ctx, app, goal, language, speak) }
     }
+
+    /** Starts the pilot for [goal] in [app] (or reports that the accessibility service is off). */
+    fun pilotResult(ctx: Context, app: AppCatalog.TvApp, goal: String, language: String, speak: Boolean): TvActionExecutor.ExecutionResult =
+        if (!PilotAccessibilityService.isConnected()) {
+            val msg = Lang.strFor(ctx, language, R.string.pilot_not_enabled)
+            TvActionExecutor.ExecutionResult(false, msg, msg)
+        } else {
+            AppPilot.start(ctx, app, goal, language, speak)
+            TvActionExecutor.ExecutionResult(true, Lang.strFor(ctx, language, R.string.pilot_started, app.label))
+        }
 
     /** The Wizzi row for [kind] / [query], or null when Wizzi has nothing. Uses only the existing catalogs. */
     suspend fun wizziRow(ctx: Context, kind: String, query: String): Row? = withContext(Dispatchers.IO) {
@@ -148,20 +150,37 @@ object SourceSearch {
     }
 
     /**
-     * Health fallback: [failedPkg] is down for [goal]. Says so, and when another source has the title, puts the
-     * rows in the "last list" so "الأول / the first one" (pick_item) plays it. Runs without any UI.
+     * After a failed pilot task ([failedPkg] could not play [goal]: failure, timeout, health "down", not found): searches
+     * the other sources (Wizzi catalogs + the AYA / Drama Live / Oscar index) for the same title, channel or match.
+     * Found: says "ما لقيته في <app>، موجود في <sources>" and shows the picker overlay (works from the pilot's background
+     * coroutine through [PickerHub]). Nothing found: says [noneText] (the old failure message). Returns true when offered.
      */
-    suspend fun offerFallback(ctx: Context, goal: Goal, failedPkg: String, language: String, speak: Boolean) {
-        val failedName = sourceName(ctx, failedPkg)
+    suspend fun fallbackAfterFailure(
+        ctx: Context, goal: Goal, failedPkg: String, language: String, speak: Boolean, noneText: String,
+        showOverlay: Boolean = speak
+    ): Boolean {
         val kind = requestKind(goal.intent)
-        val rows = if (kind == null) emptyList() else collectRows(ctx, kind, goal.title, language, speak, exclude = setOf(failedPkg))
-            .filter { !it.cand.down }
-        val text = if (rows.isEmpty()) {
-            Lang.strFor(ctx, language, R.string.source_down, failedName)
-        } else {
-            ConversationState.setList(rows.take(3).map { it.item })
-            Lang.strFor(ctx, language, R.string.source_offer, failedName, sourceName(ctx, rows.first().cand.source))
+        val rows = if (kind == null || goal.title.isBlank()) emptyList()
+        else collectRows(ctx, kind, goal.title, language, speak, exclude = setOf(failedPkg))
+        val picks = FallbackPick.select(rows.map { it.cand }, failedPkg)
+        val items = picks.mapNotNull { c -> rows.firstOrNull { it.cand.source == c.source && it.cand.title == c.title }?.item }
+        if (items.isEmpty()) {
+            say(ctx, noneText, language, speak)
+            return false
         }
+        val text = Lang.strFor(
+            ctx, language, R.string.fallback_found, sourceName(ctx, failedPkg),
+            picks.joinToString(Lang.strFor(ctx, language, R.string.list_separator)) { sourceName(ctx, it.source) }
+        )
+        ConversationState.setList(items)
+        PerfLog.append(ctx, "FALLBACK ${failedPkg} -> ${picks.joinToString(",") { it.source }} for '${goal.title}'")
+        Log.i(AssistantController.TEST_TAG, "FALLBACK: $text | " + items.joinToString(" ; ") { it.title + " | " + it.subtitle })
+        say(ctx, text, language, speak)
+        if (showOverlay) PickerHub.show(ctx, Lang.strFor(ctx, language, R.string.source_pick_title, goal.title), items, "", language)
+        return true
+    }
+
+    private suspend fun say(ctx: Context, text: String, language: String, speak: Boolean) {
         PerfLog.append(ctx, "PILOT say: $text")
         if (speak) {
             withContext(Dispatchers.Main) {

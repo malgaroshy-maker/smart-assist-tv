@@ -89,6 +89,13 @@ object AppPilot {
     @Volatile
     private var watchdog: Job? = null
 
+    @Volatile
+    private var fallbackJob: Job? = null
+
+    /** The app of the previous pilot task: closed when a new task starts and it is not in front (test runs left streams playing). */
+    @Volatile
+    private var lastPilotedPkg: String? = null
+
     fun isRunning(): Boolean = job?.isActive == true
 
     fun cancel() {
@@ -96,6 +103,8 @@ object AppPilot {
         job = null
         watchdog?.cancel()
         watchdog = null
+        fallbackJob?.cancel()
+        fallbackJob = null
         PilotAccessibilityService.active = false
     }
 
@@ -107,8 +116,10 @@ object AppPilot {
         job = scope.launch {
             try {
                 PilotAccessibilityService.active = true
+                closePreviousPilotApp(appCtx, app.packageName)
+                lastPilotedPkg = app.packageName
                 withTimeoutOrNull(TOTAL_TIMEOUT_MS) { runLoop(appCtx, app, goal, language, speak) }
-                    ?: finish(appCtx, language, speak, Lang.strFor(appCtx, language, R.string.pilot_timeout, app.label))
+                    ?: fail(appCtx, app, Goal.parse(goal), language, speak, Lang.strFor(appCtx, language, R.string.pilot_timeout, app.label))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -117,8 +128,8 @@ object AppPilot {
                 // A crash right when the stream is handed to an external player (its window differs) is still a success.
                 val fg = try { PilotAccessibilityService.instance?.snapshot()?.first } catch (_: Exception) { null }
                 val playing = fg != null && fg in PLAYER_HANDOFF && fg != PilotSafety.TDM
-                finish(appCtx, language, speak,
-                    Lang.strFor(appCtx, language, if (playing) R.string.pilot_done else R.string.pilot_failed, app.label))
+                val crashText = Lang.strFor(appCtx, language, if (playing) R.string.pilot_done else R.string.pilot_failed, app.label)
+                if (playing) finish(appCtx, language, speak, crashText) else fail(appCtx, app, Goal.parse(goal), language, speak, crashText)
             } finally {
                 PilotAccessibilityService.active = false
             }
@@ -136,6 +147,34 @@ object AppPilot {
     }
 
     private fun finish(ctx: Context, language: String, speak: Boolean, text: String) = say(ctx, text, language, speak)
+
+    /**
+     * The task ended without playing (failure, timeout, health "down", not found): look for the same goal in the other
+     * sources and put them in the picker overlay; when nothing is found, [text] is said as before.
+     */
+    private fun fail(ctx: Context, app: AppCatalog.TvApp, goal: Goal, language: String, speak: Boolean, text: String) {
+        fallbackJob?.cancel()
+        fallbackJob = scope.launch {
+            try {
+                SourceSearch.fallbackAfterFailure(ctx, goal, app.packageName, language, speak, text)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "fallback failed: ${Redact.text(e.message)}")
+                say(ctx, text, language, speak)
+            }
+        }
+    }
+
+    /** A new pilot task starts: the app of the previous one is force-stopped unless it is in front (or is the same app). */
+    private suspend fun closePreviousPilotApp(ctx: Context, newPkg: String) {
+        val prev = lastPilotedPkg ?: return
+        if (prev == newPkg || AppStopper.isProtected(ctx, prev)) return
+        val fg = try { PilotAccessibilityService.instance?.foregroundPackage() } catch (_: Exception) { null }
+        if (fg == prev) return
+        val done = AppStopper.forceStop(ctx, listOf(prev))
+        if (done.isNotEmpty()) PerfLog.append(ctx, "PILOT closed previous app $prev before the new task")
+    }
 
     private suspend fun settle() = UiOps.settle()
 
@@ -270,14 +309,14 @@ object AppPilot {
                         service.back()
                         delay(500)
                         service.back()
-                        finish(ctx, language, speak, Lang.strFor(ctx, language, R.string.pilot_unsafe_screen, app.label))
+                        fail(ctx, app, goal, language, speak, Lang.strFor(ctx, language, R.string.pilot_unsafe_screen, app.label))
                         return
                     }
                     TdmGuard.Screen.UNKNOWN -> {
                         history.add("TDM screen is not a player yet; wait")
                         if (++tdmWaits >= MAX_TDM_WAITS) {
                             service.back()
-                            finish(ctx, language, speak, Lang.strFor(ctx, language, R.string.pilot_failed, app.label))
+                            fail(ctx, app, goal, language, speak, Lang.strFor(ctx, language, R.string.pilot_failed, app.label))
                             return
                         }
                         delay(1_200)
@@ -298,7 +337,7 @@ object AppPilot {
                 if (UNSAFE_PKG.containsMatchIn(fgPkg) || ++leftApp >= 2) {
                     LocalAdb.shell(ctx, "am force-stop $fgPkg")
                     LocalAdb.shell(ctx, "input keyevent KEYCODE_HOME")
-                    finish(ctx, language, speak, Lang.strFor(ctx, language, R.string.pilot_failed, app.label))
+                    fail(ctx, app, goal, language, speak, Lang.strFor(ctx, language, R.string.pilot_failed, app.label))
                     return
                 }
                 service.back()
@@ -361,11 +400,11 @@ object AppPilot {
                     val msg = action.message.takeIf { sameScript(it, language) }.orEmpty().ifBlank {
                         Lang.strFor(ctx, language, if (action.success) R.string.pilot_done else R.string.pilot_failed, app.label)
                     }
-                    finish(ctx, language, speak, msg)
+                    if (action.success) finish(ctx, language, speak, msg) else fail(ctx, app, goal, language, speak, msg)
                     return
                 }
                 is PilotAction.Fail -> {
-                    finish(ctx, language, speak, action.reason.takeIf { sameScript(it, language) }.orEmpty().ifBlank { Lang.strFor(ctx, language, R.string.pilot_failed, app.label) })
+                    fail(ctx, app, goal, language, speak, action.reason.takeIf { sameScript(it, language) }.orEmpty().ifBlank { Lang.strFor(ctx, language, R.string.pilot_failed, app.label) })
                     return
                 }
                 PilotAction.Wait -> {
@@ -422,14 +461,14 @@ object AppPilot {
             }
             if (step == 4) say(ctx, Lang.strFor(ctx, language, R.string.pilot_searching, app.label), language, speak)
         }
-        finish(ctx, language, speak, Lang.strFor(ctx, language, R.string.pilot_failed, app.label))
+        fail(ctx, app, goal, language, speak, Lang.strFor(ctx, language, R.string.pilot_failed, app.label))
     }
 
     /** A stuck spinner or an error text: the app is down for 30 minutes; offer the next source. */
     private suspend fun spinnerDown(ctx: Context, app: AppCatalog.TvApp, goal: Goal, language: String, speak: Boolean) {
         Health.markAppDown(app.packageName)
         PerfLog.append(ctx, "PILOT ${app.packageName} marked down (spinner/error)")
-        SourceSearch.offerFallback(ctx, goal, app.packageName, language, speak)
+        fail(ctx, app, goal, language, speak, Lang.strFor(ctx, language, R.string.source_down, SourceSearch.sourceName(ctx, app.packageName)))
     }
 
     /**
@@ -472,7 +511,7 @@ object AppPilot {
                 if (black.observe(true, System.currentTimeMillis())) {
                     Health.markChannelDown(app.packageName, goal.title)
                     PerfLog.append(ctx, "PILOT black screen 20 s -> channel '${goal.title}' marked down in ${app.packageName}")
-                    SourceSearch.offerFallback(ctx, goal, app.packageName, language, speak)
+                    fail(ctx, app, goal, language, speak, Lang.strFor(ctx, language, R.string.source_down, SourceSearch.sourceName(ctx, app.packageName)))
                     return@launch
                 }
             }

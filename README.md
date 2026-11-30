@@ -7,6 +7,59 @@ It was built and tested on an Evvoli R4 (Android TV 11, Realtek RTD2851M, 2 GB R
 part of [android-tv-kit](https://github.com/malgaroshy-maker/android-tv-kit), which installs and configures it with
 Claude Code.
 
+## What is new in 1.4.0
+- **Netflix-style Home** (the "Smart Assist" launcher icon; Projectivy stays the TV launcher). The page is Arabic / RTL, so
+  every row starts on the right. A **hero banner** (about 40 % of the height, poster scaled and cropped, gradient, big
+  title, subtitle with time / channel / app / progress, buttons **▶ تشغيل** and **المزيد**) shows a smart pick, in this
+  order: a live match of one of my teams (EPG, AYA / Oscar index cards, Wizzi channels) > the next big live match (beIN
+  first) > my last unfinished film or episode > a new film. OK plays it. Below it compact rows (posters 150x220 dp, wide
+  cards 260x146 dp; the focused card grows to 1.08 with a glow border):
+  أكمل المشاهدة (progress bars) / فرقي (next fixture in Tripoli time, last result, league position "المركز 1 • 39 نقطة";
+  OK plays the live match, otherwise a dialog with the next 3 fixtures, the last 3 results and the top 5) / مباريات اليوم
+  (Wizzi guide + AYA + Oscar merged: the same two teams within 3 h are one card with source chips Wizzi / آية / أوسكار;
+  live first; one source plays directly, several open the picker, an app source runs the pilot with "match X vs Y") /
+  قنواتي المفضلة (favourites, else beIN 1-4 and MBC 1, with "الآن: programme") / جديد ورائج (newest Wizzi films and series
+  plus Oscar's featured carousel) / أفلام مقترحة / مسلسلات / الإعدادات. Search (smaller, 56 dp, mic on the left) shows a
+  compact grid. Rows load on their own coroutines, cached data first (team data also on disk), rows without data are hidden,
+  posters decode small and only for bound cards, and the poster cache is cleared in onStop. ESPN fixtures, results and
+  tables are cached 30 minutes. Mixed-direction subtitles use Unicode isolates ("م2 ح1 • 29:22").
+- **Close apps fully.** Smart Assist finds what plays sound with `dumpsys audio` over its local adb (uid -> package) and
+  closes apps with `am force-stop`.
+  - Voice: "شنو اللي يشتغل؟" / "what is playing" names the apps playing sound; "سكر كل شي" / "stop everything" closes every
+    non-system app except the protected list (SmartTube and VLC included, because you asked); "سكر <app>" force-stops it
+    (new `stop_apps` action: param `all` / `playing` / `status` / `auto_on` / `auto_off`, or `package_name`).
+  - Remote: **long-press Back** (800 ms) anywhere force-stops the app that plays sound, or the foreground app, and shows
+    "تم إيقاف <app>". Short presses are never consumed: the key filter always answers "not handled", so apps, Key Mapper and
+    the MATVT pointer see every key as before.
+  - Auto-stop: 30 s after you leave an app for the launcher or a screensaver, the app is force-stopped when it still plays
+    sound or is a known streaming app. Never auto-stopped: SmartTube and VLC. Voice: "وقف الإيقاف التلقائي" / "شغل الإيقاف التلقائي"
+    (on by default). It pauses while a pilot task or an index run is active.
+  - Never stopped by anything: Key Mapper, the MATVT pointer, Projectivy, Smart Assist, system / Google packages
+    (FLAG_SYSTEM, `com.google.*`, `com.android.*`) and the current keyboard.
+  - A new App Pilot task force-stops the app of the previous task unless it is in front.
+- **Fallback after failure.** When the pilot fails, times out, finds the app down or cannot find the title, Smart Assist
+  searches the other sources (Wizzi catalogs and the AYA / Drama Live / Oscar index) for the same title, channel or match,
+  says "ما لقيته في <app>، موجود في <sources>" and opens the picker overlay (through the TV's own adb `am start`, because
+  background activity starts are blocked on Android 10+). Nothing found: the old failure message.
+- Accessibility service: the key filter is now always on (`flagRequestFilterKeyEvents`); version 1.4.0 (versionCode 5).
+
+### Trying 1.4 by hand (adb)
+```
+adb shell am broadcast -a com.tv.smartassist.TEST_TEXT -n com.tv.smartassist/.ConfigReceiver --es text "what is playing" --es lang en
+adb shell am broadcast -a com.tv.smartassist.TEST_TEXT -n com.tv.smartassist/.ConfigReceiver --es text "شنو اللي يشتغل؟" --es lang ar
+adb shell am broadcast -a com.tv.smartassist.TEST_TEXT -n com.tv.smartassist/.ConfigReceiver --es text "stop everything" --es lang en
+adb shell am broadcast -a com.tv.smartassist.TEST_TEXT -n com.tv.smartassist/.ConfigReceiver --es text "سكر دراما لايف" --es lang ar
+adb shell am broadcast -a com.tv.smartassist.TEST_TEXT -n com.tv.smartassist/.ConfigReceiver --es text "وقف الإيقاف التلقائي" --es lang ar
+# fallback: pretend Drama Live failed on this goal (opens the picker overlay when another source has it)
+adb shell am broadcast -a com.tv.smartassist.TEST_FALLBACK -n com.tv.smartassist/.ConfigReceiver --es goal "live match Barcelona" --es pkg com.sneig.livedrama
+# long-press Back (DOWN + DOWN repeat=1 with FLAG_LONG_PRESS): force-stops the playing app, or the foreground app
+adb shell input keyevent --longpress KEYCODE_BACK
+# auto-stop: start a streaming app, press Home, wait 30 s, then check that it is gone
+adb shell input keyevent KEYCODE_HOME; sleep 35; adb shell dumpsys audio | grep "state:started"
+adb logcat -d -s SmartAssistAutoStop SmartAssistStop SmartAssistTest
+```
+The `STOP ...`, `AUTOSTOP ...`, `LONGPRESS ...` and `FALLBACK ...` lines in the perf log show what ran.
+
 ## What is new in 1.3.0
 Third-party apps: **AYA TV Pro**, **Drama Live** and **Oscar TV** (needs TDM). All of it uses the App Pilot accessibility
 service (see "Enabling the App Pilot accessibility service" below); nothing runs for other apps.
@@ -33,8 +86,8 @@ service (see "Enabling the App Pilot accessibility service" below); nothing runs
   اليوم" reads the app's match list.
 - **Oscar + TDM.** Aliases أوسكار / اوسكار / Oscar. TDM counts as a player only on a player screen; a TDM download or install
   screen (download, تحميل, install, تثبيت, %, progress) is unsafe: the pilot goes back twice and reports.
-- Version 1.3.0 (versionCode 4). New permission: `WAKE_LOCK` (index runs only). The accessibility service config now allows
-  key-event filtering, switched on only while an idle index run is active.
+- Version 1.3.0 (versionCode 4). New permission: `WAKE_LOCK` (index runs only). The accessibility service config allows
+  key-event filtering (always on since 1.4.0).
 
 ### Trying the indexer by hand (adb)
 ```

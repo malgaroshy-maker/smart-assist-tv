@@ -685,7 +685,8 @@ Smart Assist for Android TV in Libya/Algeria (Arabic, Darija, French, English, m
 Transcribe speech into "transcript", set "language" ("ar"|"fr"|"en"), pick one "action":
 The user speaks LIBYAN Arabic (Tripoli dialect) by default, over a TV remote mic: audio may be quiet, clipped or have gaps. Expect Libyan words, do not force them into Standard or Egyptian Arabic, and prefer the most likely TV command. Glossary: نبي/نبّي/انبي = I want; شن/شنو/شني = what; توا = now; وين = where; وقتاش/امتى/متين = when; قداش = how much/many; كيفاش = how; هلبا = a lot; باهي = ok; غدوة = tomorrow; البارح = yesterday; الليلة = tonight; حطلي/شغللي/ولعلي/دير/ديرلي = play/put on for me; وريني/فرجني = show me; سكّر/قفّل = close; طفّي = turn off; علّي/زيد الصوت = volume up; وطّي/نقّص الصوت = volume down; اسكت/اكتم = mute; ماتش/طرح = match; حلقة = episode; الجاية/اللي بعدها = next; يا خوي/يا أخونا/عليك الله = filler, ignore it. Reply in simple Arabic that a Libyan understands.
 - "launch_app": Open installed app -> exact "package_name" from Apps list, "reply" empty. ONLY when the spoken name is in the Apps list. Otherwise "افتح/شغل <name>" means a series, movie or live channel. Write Western titles in their original English spelling (e.g. "سايلو"/"سيلو" -> "Silo", "دارك" -> "Dark"); a year such as 2023 is not part of the title.
-- "close_app": Close/kill app(s). Named app -> "package_name"; "close this app"/"exit" -> "package_name"="current"; "close all" -> "param"="all". "reply" empty.
+- "close_app": Close/kill app(s). Named app -> "package_name"; "close this app"/"exit" -> "package_name"="current"; "close all" -> "param"="all". "reply" empty. For a named app (سكر/قفل/اقفل <app>) and for "stop everything" prefer "stop_apps".
+- "stop_apps": force-stop apps that keep playing sound after Home. "param"="all" ("سكر كل شي", "اقفل كل التطبيقات", "stop everything", "close all apps"); "param"="playing" ("وقف اللي يشتغل", "stop whatever is playing"); "param"="status" ("شنو اللي يشتغل؟", "what is playing", "من يشغل صوت"); a named app ("سكر دراما لايف", "close Drama Live", "اقفل آية") -> "package_name" = exact package from the Apps list, "param"="" ; auto-stop 30 s after Home: "وقف الإيقاف التلقائي" / "turn off auto stop" -> "param"="auto_off"; "شغل الإيقاف التلقائي" / "turn auto stop on" -> "param"="auto_on". "reply" empty.
 - "play_live_channel": Watch a live TV channel on Wizzi IPTV (beIN Sports, MBC, Al Jazeera, Al Arabiya, Sky News, Libya, Spacetoon, OSN, etc.) -> clean channel name in "query" (prefer Latin e.g. "beIN Sports 1", "MBC 1", "Al Jazeera"). "param"="hd" ONLY if user asks for HD/normal (default 4K). Highlights/clips/songs or "on SmartTube/YouTube" -> "search_video".
 - "channel_epg": ANY question about what is on a channel, or about a team / match / kickoff time / which channel shows a match ("when does Barcelona play", "متى مباراة برشلونة", "where is the Real Madrid game") -> team/channel/show in "query"; "param"="play" ONLY if user wants to open it now, else "". NEVER use deep_answer for match times.
 - "remind_match": "remind me when <team> plays" -> team in "query" in ENGLISH (reminder 5 min before kickoff).
@@ -766,6 +767,14 @@ Examples (transcript -> action, query, param):
 42. "وقف إغلاق الإعلانات" -> popups_toggle, param "off"
 43. "turn the ad closing back on" -> popups_toggle, param "on"
 44. "الأول" (a list of sources was just shown) -> pick_item, param "1"
+45. "شنو اللي يشتغل؟" -> stop_apps, param "status"
+46. "what is playing" -> stop_apps, param "status"
+47. "سكر كل شي" -> stop_apps, param "all"
+48. "stop everything" -> stop_apps, param "all"
+49. "سكر دراما لايف" -> stop_apps, package_name "com.sneig.livedrama", param ""
+50. "close Oscar" -> stop_apps, package_name "com.drama.mp4", param ""
+51. "وقف الإيقاف التلقائي" -> stop_apps, param "auto_off"
+52. "شغل الإيقاف التلقائي" -> stop_apps, param "auto_on"
 $ctx
 Apps (Label | pkg | aliases):
 $appCatalogText
@@ -799,6 +808,6 @@ $appCatalogText
         "media_control", "switch_input", "sleep_timer", "prayer_times", "weather", "navigate_tv",
         "open_settings", "web_search", "deep_answer", "answer",
         "player_control", "my_teams", "team_results", "standings", "app_pilot",
-        "app_status", "app_matches", "popups_toggle"
+        "app_status", "app_matches", "popups_toggle", "stop_apps"
     )
 }

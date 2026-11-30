@@ -176,6 +176,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
@@ -194,6 +195,7 @@
                 <action android:name="com.tv.smartassist.FIND_EPG" />
                 <action android:name="com.tv.smartassist.REFRESH_WIZZI" />
                 <action android:name="com.tv.smartassist.TEST_TEXT" />
+                <action android:name="com.tv.smartassist.TEST_FALLBACK" />
                 <action android:name="com.tv.smartassist.CLEAR_REMINDERS" />
                 <action android:name="com.tv.smartassist.CLEAR_RECIPES" />
                 <action android:name="com.tv.smartassist.RUN_INDEX" />

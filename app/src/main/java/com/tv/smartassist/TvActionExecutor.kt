@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
+import kotlinx.coroutines.launch
 
 /**
  * Executes structured TV actions (launching/closing apps, SmartTube/YouTube video search,
@@ -144,6 +145,8 @@ object TvActionExecutor {
         }
 
         scheduleKills(am, listOf(targetPkg))
+        // killBackgroundProcesses is weak (streaming apps keep playing): also force-stop through the local adb.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { AppStopper.forceStop(appCtx, listOf(targetPkg)) }
         return ExecutionResult(true, Lang.str(context, R.string.closing_app, targetLabel))
     }
 

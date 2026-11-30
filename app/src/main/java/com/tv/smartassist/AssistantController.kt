@@ -197,6 +197,20 @@ class AssistantController(
         }
     }
 
+    /** Shows [items] in the picker without listening: used by Home (several sources) and the pilot fallback. */
+    fun showExternalPicker(title: String, items: List<PickerItem>, spoken: String, language: String) {
+        activeJob?.cancel()
+        cancelPendingDismiss()
+        isFinished = false
+        followUp = false
+        hidePicker()
+        Lang.set(language)
+        applyDirection()
+        tvTranscript?.visibility = View.GONE
+        tvAnswer?.visibility = View.GONE
+        showPicker(title, items, spoken, language)
+    }
+
     /** Overlay variant of TEST_TEXT (ui=true): typed text goes through the same pipeline. */
     fun startText(text: String, lang: String?) {
         activeJob?.cancel()
@@ -299,6 +313,7 @@ class AssistantController(
             "app_status" -> handleAppStatus(decision, apps)
             "app_matches" -> handleAppMatches(decision, apps)
             "popups_toggle" -> handlePopupsToggle(decision)
+            "stop_apps" -> handleStopApps(decision, apps)
 
             "web_search", "deep_answer" -> {
                 val isWeb = decision.action == "web_search"
@@ -1290,6 +1305,63 @@ class AssistantController(
         presentListAndSpeak(msg, msg, msg, decision.language)
     }
 
+    // ---- close apps fully (force-stop) ----
+
+    private suspend fun handleStopApps(decision: GeminiClient.AssistantDecision, apps: List<AppCatalog.TvApp>) {
+        val lang = decision.language
+        val p = decision.param.trim().lowercase()
+        fun say(text: String) = presentListAndSpeak(text, text, text, lang)
+        val ident = decision.packageName.trim().ifBlank { if (p in STOP_MODES || p.isEmpty()) "" else decision.param.trim() }
+        when {
+            p == "auto_off" || p == "auto_on" -> {
+                AutoStop.setEnabled(context, p == "auto_on")
+                say(s(if (p == "auto_on") R.string.autostop_on else R.string.autostop_off))
+            }
+            p == "status" -> {
+                setStatus(s(R.string.thinking))
+                val playing = AppStopper.playingPackagesOrNull(context)
+                val names = playing.orEmpty().map { AppStopper.label(context, it) }.toMutableList()
+                if (TvPlayerActivity.isVisible) names.add(0, s(R.string.own_player_label))
+                say(
+                    when {
+                        names.isNotEmpty() -> s(R.string.stop_playing_now, names.joinToString(s(R.string.list_separator)) { BidiText.isolate(it) })
+                        playing == null && AppStopper.anythingPlaying(context) -> s(R.string.stop_playing_unknown)
+                        else -> s(R.string.stop_none_playing)
+                    }
+                )
+            }
+            p == "all" -> {
+                setStatus(s(R.string.stop_working))
+                TvPlayerActivity.finishCurrent()
+                val done = AppStopper.stopAll(context)
+                say(if (done.isEmpty()) s(R.string.stop_nothing) else s(R.string.stop_all_done, done.size))
+            }
+            p == "playing" -> {
+                setStatus(s(R.string.stop_working))
+                val done = AppStopper.stopPlaying(context)
+                say(
+                    if (done.isEmpty()) s(R.string.stop_none_playing)
+                    else s(R.string.stop_done, done.joinToString(s(R.string.list_separator)) { BidiText.isolate(AppStopper.label(context, it)) })
+                )
+            }
+            ident.isNotBlank() -> {
+                val pkg = AppCatalog.resolveApp(apps, ident)?.packageName ?: ident.takeIf { StopRules.isValidPackage(it) }
+                if (pkg == null) {
+                    showInstantError(s(R.string.app_not_found_speak), lang)
+                    return
+                }
+                val label = AppStopper.label(context, pkg)
+                if (AppStopper.isProtected(context, pkg)) {
+                    say(s(R.string.stop_protected, BidiText.isolate(label)))
+                    return
+                }
+                val done = AppStopper.forceStop(context, listOf(pkg))
+                say(if (done.isEmpty()) s(R.string.stop_failed) else s(R.string.stop_done, BidiText.isolate(label)))
+            }
+            else -> say(s(R.string.stop_none_playing))
+        }
+    }
+
     private suspend fun startPilot(app: AppCatalog.TvApp, goal: String, language: String, modelUsed: String?) {
         if (!PilotAccessibilityService.isConnected()) {
             Log.w(TAG, "App pilot needs the accessibility service. Enable it with: " + PilotAccessibilityService.enableCommands())
@@ -1513,5 +1585,6 @@ class AssistantController(
         private const val MAX_PICKER_ROWS = 6
         private const val FOLLOW_UP_MS = 4000L
         private const val RESUME_PROMPT_MIN_MS = 60_000L
+        private val STOP_MODES = setOf("all", "playing", "status", "auto_on", "auto_off")
     }
 }

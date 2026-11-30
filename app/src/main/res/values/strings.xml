@@ -281,7 +281,7 @@
 
     <!-- 1.2: App Pilot -->
     <string name="pilot_service_label">Smart Assist Pilot</string>
-    <string name="pilot_service_description">Lets Smart Assist read the screen of apps like AYA TV, Drama Live and Oscar and press buttons for you when you ask it to find a match, movie or channel. It also closes pop-up ads in those three apps and, only while the TV is idle, reads their lists to build a search index. It never touches download, install, payment or login buttons.</string>
+    <string name="pilot_service_description">Lets Smart Assist read the screen of apps like AYA TV, Drama Live and Oscar and press buttons for you when you ask it to find a match, movie or channel. It also closes pop-up ads in those three apps and, only while the TV is idle, reads their lists to build a search index. It never touches download, install, payment or login buttons. It also sees which app is in front, so a long press on Back can close the app that is playing and an app you leave can be closed after 30 seconds (SmartTube and VLC are never closed automatically). It never consumes your key presses.</string>
     <string name="pilot_not_enabled">The Pilot accessibility service is not enabled. Enable Smart Assist Pilot in Accessibility settings.</string>
     <string name="pilot_started">Opening %1$s…</string>
     <string name="pilot_opened">Opened %1$s. Looking for: %2$s</string>
@@ -299,9 +299,9 @@
     <string name="home_search_none">Nothing found for \"%1$s\"</string>
     <string name="home_continue">Continue watching</string>
     <string name="home_sports_live">Live sports now</string>
-    <string name="home_teams">My teams: next matches</string>
+    <string name="home_teams">My teams</string>
     <string name="home_favs">Favourite channels</string>
-    <string name="home_movies">Recommended movies</string>
+    <string name="home_movies">Suggested movies</string>
     <string name="home_series">Series</string>
     <string name="home_settings">Settings</string>
     <string name="home_teams_hint">Say: add Barcelona to my teams</string>
@@ -336,4 +336,40 @@
     <string name="matches_list_title">Matches on %1$s</string>
     <string name="matches_list_spoken">Matches on %1$s: %2$s.</string>
     <string name="matches_list_empty">I could not read the match list from %1$s. Try again in a minute.</string>
+
+    <!-- 1.4: Netflix-style Home, close apps fully, fallback after failure -->
+    <string name="home_today">Today\'s matches</string>
+    <string name="home_new">New and trending</string>
+    <string name="home_play">▶ Play</string>
+    <string name="home_more">More</string>
+    <string name="home_close">Close</string>
+    <string name="hero_team_live">Your team is playing now</string>
+    <string name="hero_big_live">Live now</string>
+    <string name="hero_unfinished">Continue where you stopped</string>
+    <string name="hero_new_film">New film</string>
+    <string name="home_team_next">Next: %1$s • %2$s</string>
+    <string name="home_team_last">Last: %1$s (%2$s)</string>
+    <string name="home_team_last_plain">Last: %1$s</string>
+    <string name="home_team_pos">Position %1$d • %2$d pts</string>
+    <string name="home_team_no_data">No data yet</string>
+    <string name="home_next3">Next fixtures</string>
+    <string name="home_last3">Last results</string>
+    <string name="home_top5">League table (top 5)</string>
+    <string name="home_now_prog">Now: %1$s</string>
+    <string name="list_separator">", "</string>
+    <string name="fallback_found">I could not find it in %1$s. It is available in %2$s.</string>
+    <string name="stop_longpress_done">Stopped %1$s</string>
+    <string name="stop_longpress_none">Nothing to stop here</string>
+    <string name="stop_playing_now">Playing sound now: %1$s.</string>
+    <string name="stop_playing_unknown">Something is playing sound, but I could not tell which app.</string>
+    <string name="stop_none_playing">Nothing is playing sound right now.</string>
+    <string name="stop_working">Closing…</string>
+    <string name="stop_all_done">Closed %1$d apps.</string>
+    <string name="stop_nothing">There is nothing to close.</string>
+    <string name="stop_done">Stopped %1$s.</string>
+    <string name="stop_protected">I never close %1$s.</string>
+    <string name="stop_failed">I could not close it. Check the local adb authorisation.</string>
+    <string name="autostop_on">Auto-stop is on: an app you leave is closed after 30 seconds if it still plays.</string>
+    <string name="autostop_off">Auto-stop is off.</string>
+    <string name="own_player_label">Smart Assist player</string>
 </resources>
