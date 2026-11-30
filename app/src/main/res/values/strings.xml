@@ -372,4 +372,7 @@
     <string name="autostop_on">Auto-stop is on: an app you leave is closed after 30 seconds if it still plays.</string>
     <string name="autostop_off">Auto-stop is off.</string>
     <string name="own_player_label">Smart Assist player</string>
+    <string name="app_catalog_empty">I do not have the %1$s list yet. Say \"play &lt;title&gt; on %1$s\".</string>
+    <string name="app_catalog_none">Nothing like that in the %1$s list.</string>
+    <string name="app_catalog_title">In %1$s</string>
 </resources>

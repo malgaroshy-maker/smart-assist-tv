@@ -312,6 +312,7 @@ class AssistantController(
             "app_pilot" -> handleAppPilot(decision, apps)
             "app_status" -> handleAppStatus(decision, apps)
             "app_matches" -> handleAppMatches(decision, apps)
+            "app_catalog" -> handleAppCatalog(decision, apps)
             "popups_toggle" -> handlePopupsToggle(decision)
             "stop_apps" -> handleStopApps(decision, apps)
 
@@ -560,6 +561,17 @@ class AssistantController(
         if (hits.isEmpty()) {
             showInstantError(s(R.string.sports_none), decision.language)
             return
+        }
+        // "Is there a match now? play it": play the first live one directly.
+        val wantsPlay = decision.param.equals("play", true) ||
+            Regex("""(?i)play|شغل|حط|ولع""").containsMatchIn(decision.transcript)
+        if (wantsPlay) {
+            val live = hits.firstOrNull { it.isLiveNow && it.channel != null }
+            if (live != null) {
+                setStatus(s(R.string.opening_channel, live.displayChannelName))
+                executeAndDismiss(XtreamClient.playLiveChannel(context, live.channel!!), decision.language, decision.modelUsed)
+                return
+            }
         }
         val items = hits.map { h ->
             val tag = if (h.isLiveNow) s(R.string.live_now_tag) else EpgManager.formatLocalTime(h.programme.startMs)
@@ -1115,7 +1127,7 @@ class AssistantController(
         val loc = if (lang.startsWith("ar")) Locale("ar") else Locale.ENGLISH
         val f = java.text.SimpleDateFormat("d MMM", loc)
         f.timeZone = TimeZone.getTimeZone(PrayerTimes.TRIPOLI_TZ)
-        return f.format(ms).replace(Regex("[٠-٩]")) { m -> ('0' + (m.value[0] - '٠')).toString() }
+        return f.format(ms).replace(Regex("[\u0660-\u0669]")) { m -> ('0' + (m.value[0] - '\u0660')).toString() }
     }
 
     private fun outcomeWord(o: String): String = when (o) {
@@ -1187,6 +1199,40 @@ class AssistantController(
     }
 
     // ---- App Pilot (third-party apps without deep links) ----
+
+    /** "What romantic comedies are on Oscar?": answer from the app's index as a list; picking one pilots the app. */
+    private suspend fun handleAppCatalog(decision: GeminiClient.AssistantDecision, apps: List<AppCatalog.TvApp>) {
+        val app = AppCatalog.resolveApp(apps, decision.packageName.ifBlank { decision.player })
+        if (app == null) {
+            showInstantError(s(R.string.app_not_found_speak), decision.language)
+            return
+        }
+        val entries = withContext(Dispatchers.IO) { AppIndex.load(context) }
+            .filter { it.pkg == app.packageName && it.kind == "vod" }
+            .distinctBy { it.title.trim().lowercase() }
+        if (entries.isEmpty()) {
+            showInstantError(s(R.string.app_catalog_empty, app.label), decision.language)
+            return
+        }
+        val criteria = decision.query.ifBlank { decision.transcript }
+        val slice = entries.take(220).mapIndexed { i, e -> "$i|${e.title}|${e.section}" }.joinToString("\n")
+        val picked = GeminiClient.pickFromCatalog(
+            context, ConfigStore.getApiKey(context), "title", criteria, decision.language, 6, slice
+        )
+        val chosen = picked?.ids?.mapNotNull { it.trim().toIntOrNull()?.let { i -> entries.getOrNull(i) } }.orEmpty()
+        if (chosen.isEmpty()) {
+            showInstantError(s(R.string.app_catalog_none, app.label), decision.language)
+            return
+        }
+        val items = chosen.map { e ->
+            PickerItem(e.title, e.section.ifBlank { app.label }) {
+                AppPilot.start(context, app, "movie " + e.title, decision.language, speak = !headless)
+                TvActionExecutor.ExecutionResult(true, s(R.string.pilot_started, app.label))
+            }
+        }
+        val spoken = picked?.summary?.ifBlank { null } ?: chosen.take(3).joinToString(", ") { it.title }
+        showPicker(s(R.string.app_catalog_title, app.label), items, spoken, decision.language)
+    }
 
     private suspend fun handleAppPilot(decision: GeminiClient.AssistantDecision, apps: List<AppCatalog.TvApp>) {
         val ident = decision.packageName.ifBlank { decision.player }

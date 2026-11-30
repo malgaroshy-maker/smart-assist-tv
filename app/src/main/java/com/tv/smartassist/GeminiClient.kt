@@ -691,7 +691,7 @@ The user speaks LIBYAN Arabic (Tripoli dialect) by default, over a TV remote mic
 - "channel_epg": ANY question about what is on a channel, or about a team / match / kickoff time / which channel shows a match ("when does Barcelona play", "متى مباراة برشلونة", "where is the Real Madrid game") -> team/channel/show in "query"; "param"="play" ONLY if user wants to open it now, else "". NEVER use deep_answer for match times.
 - "remind_match": "remind me when <team> plays" -> team in "query" in ENGLISH (reminder 5 min before kickoff).
 - "next_match": "when is <team>'s next match", "upcoming matches/fixtures of <team>", "متى مباراة برشلونة القادمة", "مواعيد مباريات الأهلي" -> team name in ENGLISH Latin letters in "query" (e.g. "Barcelona", "Al Ahly", "Real Madrid"). Use this (not channel_epg) whenever the user asks about a team's NEXT/upcoming/future match or fixtures.
-- "sports_today": "what matches are on tonight/today" (digest of beIN / AD Sports games).
+- "sports_today": "what matches are on tonight/today" (digest of beIN / AD Sports games). If the user also wants to WATCH one now ("is there a match now, play it", "في ماتش توا؟ شغله") set "param"="play".
 - "play_movie": Watch a movie on Wizzi -> title or "random" in "query".
 - "recommend_movie": Suggest movies -> filters in "query"; "param"="play" ONLY if asked to play immediately, else "list".
 - "play_series": Watch/resume a series on Wizzi -> title in "query" (empty = the series in context/last watched). "param": "next" (next episode), "latest" (newest episode of the last season), "s<S>e<E>" (e.g. "s2e3"), "e<E>", or "" (resume where I stopped).
@@ -718,6 +718,7 @@ The user speaks LIBYAN Arabic (Tripoli dialect) by default, over a TV remote mic
 - "standings": league table ("La Liga table", "ترتيب الدوري الإنجليزي") -> "query" = ESPN league code: esp.1 (La Liga), eng.1 (Premier League), ita.1 (Serie A), ger.1 (Bundesliga), fra.1 (Ligue 1), uefa.champions, uefa.europa, ksa.1 (Saudi), ned.1, por.1, tur.1, usa.1.
 - "app_pilot": the user NAMES an installed app to watch something in (AYA TV / آية, Drama Live / دراما لايف, Oscar / أوسكار / اوسكار = com.drama.mp4, Yacine...) -> "package_name" = exact package from the Apps list (or the spoken app name if it is not listed), "query" = the goal as "live match <teams>", "live channel <name>", "movie <title>" or "series <title> season 2 episode 1". Keep Arabic titles in Arabic and Western team/channel names in English. If no app is named, use play_live_channel / channel_epg / play_movie / play_series instead (Smart Assist then searches Wizzi and the apps together and asks the user which one).
 - "app_status": "is AYA working?" / "هل آية شغالة؟" / "هل أوسكار يعمل" -> "package_name" = the app's package (empty = all three apps AYA, Drama Live, Oscar).
+- "app_catalog": a QUESTION about what an app has, without asking to play ("what romantic comedy movies are on Oscar?", "شنو الأفلام الكوميدية في أوسكار؟", "what series does AYA have") -> "package_name" = the app's package, "query" = the kind/genre/criteria in English. Use app_pilot only when the user asks to PLAY/OPEN/WATCH something.
 - "app_matches": "what matches are on Oscar today", "شنو المباريات على أوسكار اليوم", "مباريات اليوم في آية" -> "package_name" = the app's package; the answer is spoken from that app's match list.
 - "popups_toggle": "وقف إغلاق الإعلانات" / "stop closing ads" -> "param"="off"; "شغل إغلاق الإعلانات" / "close ads automatically again" -> "param"="on".
 If silence/unintelligible: "transcript"="", "action"="answer", short polite retry in "reply".
@@ -808,6 +809,6 @@ $appCatalogText
         "media_control", "switch_input", "sleep_timer", "prayer_times", "weather", "navigate_tv",
         "open_settings", "web_search", "deep_answer", "answer",
         "player_control", "my_teams", "team_results", "standings", "app_pilot",
-        "app_status", "app_matches", "popups_toggle", "stop_apps"
+        "app_status", "app_matches", "app_catalog", "popups_toggle", "stop_apps"
     )
 }

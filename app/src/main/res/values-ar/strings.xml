@@ -365,4 +365,7 @@
     <string name="autostop_on">الإيقاف التلقائي مفعّل: يُغلق التطبيق بعد 30 ثانية من الخروج منه إذا كان لا يزال يشتغل.</string>
     <string name="autostop_off">الإيقاف التلقائي متوقف.</string>
     <string name="own_player_label">مشغل Smart Assist</string>
+    <string name="app_catalog_empty">ما عنديش قائمة %1$s بعد. قول \"شغل &lt;العنوان&gt; على %1$s\".</string>
+    <string name="app_catalog_none">ما لقيتش حاجة زي هذي في %1$s.</string>
+    <string name="app_catalog_title">في %1$s</string>
 </resources>

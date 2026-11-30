@@ -216,7 +216,7 @@ object AppPilot {
         append(
             "Choose exactly ONE next action: click {n} | type {n, text} (then usually key enter) | key {back|dpad_up|dpad_down|" +
                 "dpad_left|dpad_right|dpad_center|enter} | scroll {n, dir up|down} | wait | done {success, message} | fail {reason}.\n" +
-                "After a type action the app already pressed enter, so look for results next. If the screen has only a few nodes (a list is still loading), answer wait. If a search shows no results or an empty list, clear it and search ONE distinctive word of the title (e.g. the first word), or open the matching category (Arabic movies, Turkish series...) and look there; titles may include a year or the word فيلم/مسلسل. Never repeat the same action twice. Rules: click the node whose text best matches the goal; use the search field when the title is not visible; " +
+                "After a type action the app already pressed enter, so look for results next. If the screen has only a few nodes (a list is still loading), answer wait. If a search shows no results or an empty list, clear it and search ONE distinctive word of the title (e.g. the first word), or open the matching category (Arabic movies, Turkish series...) and look there; titles may include a year or the word فيلم/مسلسل. For a series goal with a season/episode: open that season first (a season tab, chip or list such as 'الموسم 2' / 'Season 2'), (a selected season tab is highlighted; clicking it again does nothing) and then press dpad_down / scroll down to reach the episode list below it, then click exactly that episode number ('الحلقة 1' / 'Episode 1'); when only a season is given start at episode 1 and never pick the newest episode unless asked. Never repeat the same action twice. Rules: click the node whose text best matches the goal; use the search field when the title is not visible; " +
                 "use dpad keys only if clicking has no visible effect; if the requested live match, movie or episode is now " +
                 "playing or its play page is open, answer done with a short message in the reply language; if it cannot be found " +
                 "after trying, answer fail. Never buy, subscribe, log in or allow permissions. Never click ads, download buttons, \"external player\" prompts, Telegram or website buttons (موقعنا, تليجرام) or links to other apps. " +
@@ -251,6 +251,8 @@ object AppPilot {
         var recipeClean = false
         var emptyWindows = 0
         var lastSig = ""
+        var seasonPicks = 0
+        var repeatCount = 0
         var leftApp = 0
         var tdmWaits = 0
         var errorSeen = 0
@@ -364,6 +366,34 @@ object AppPilot {
                     return
                 }
             }
+            // Series with a season: handle the season tabs / episode list deterministically
+            // (season chips ignore clicks once selected and episodes sit below the visible screen).
+            val se = SEASON_EP.find(goalText)
+            if (se != null) {
+                val season = se.groupValues[1]
+                val ep = se.groupValues[2].ifBlank { "1" }
+                val epNode = tree.entries.firstOrNull { EP_LABEL.matchEntire(it.label.trim())?.groupValues?.get(1) == ep }
+                if (epNode != null) {
+                    PerfLog.append(ctx, "PILOT season helper: click episode $ep")
+                    UiOps.click(ctx, service, epNode)
+                    history.add("click episode $ep \"${epNode.label}\"")
+                    continue
+                }
+                val tab = tree.entries.firstOrNull { SEASON_LABEL.matchEntire(it.label.trim())?.groupValues?.get(1) == season }
+                if (tab != null && seasonPicks < 3) {
+                    seasonPicks++
+                    if (seasonPicks == 1) {
+                        PerfLog.append(ctx, "PILOT season helper: select season $season")
+                        if (!(service.focus(tab) && LocalAdb.shell(ctx, "input keyevent KEYCODE_DPAD_CENTER")))
+                            LocalAdb.shell(ctx, "input tap ${tab.centerX} ${tab.centerY}")
+                    } else {
+                        PerfLog.append(ctx, "PILOT season helper: dpad_down to the episode list")
+                        LocalAdb.shell(ctx, "input keyevent KEYCODE_DPAD_DOWN")
+                    }
+                    history.add("season $season selected; moving down to its episodes")
+                    continue
+                }
+            }
             val raw = GeminiClient.structuredStep(
                 ctx, apiKey,
                 buildPrompt(app.label, app.packageName, goalText, language, hint, step, history, fgPkg, tree.lines, tree.truncated),
@@ -381,8 +411,15 @@ object AppPilot {
             }
             Log.i(TAG, "step $step: $action (nodes=${tree.entries.size})")
             val sig = action.toString()
+            val repeated = sig == lastSig
+            if (repeated) repeatCount++ else repeatCount = 0
+            if (repeatCount >= 3) {
+                // The same action 4 times in a row changes nothing: stop wasting steps.
+                history.add("stuck repeating $sig")
+                break
+            }
             if (sig == lastSig && history.isNotEmpty()) {
-                history[history.size - 1] = history.last() + " — SAME AS BEFORE, it changed nothing: do something different (enter, a result, back, or fail)"
+                history[history.size - 1] = history.last() + " — SAME AS BEFORE, it changed nothing (it may already be selected). Do something different: the content you need is often BELOW the visible screen, so use key dpad_down or scroll down; otherwise a result, back, or fail"
             }
             lastSig = sig
             PerfLog.append(ctx, "PILOT step $step: $action | fg=$fgPkg nodes=${tree.entries.size} | " +
@@ -425,7 +462,12 @@ object AppPilot {
                         // Never download/install/buy/log in on the user's behalf.
                         history.add("click ${action.n} \"${e.label}\" BLOCKED (download/install/purchase/login not allowed); choose another element")
                     } else {
-                        val ok = UiOps.click(ctx, service, e)
+                        // A repeated click that changed nothing: this view ignores accessibility clicks
+                        // (common for season chips). Select it and press OK, then fall back to a screen tap.
+                        val ok = if (repeated) {
+                            (service.focus(e) && LocalAdb.shell(ctx, "input keyevent KEYCODE_DPAD_CENTER")) ||
+                                (e.right > e.left && LocalAdb.shell(ctx, "input tap ${e.centerX} ${e.centerY}"))
+                        } else UiOps.click(ctx, service, e)
                         history.add("click ${action.n} \"${e.label}\"" + if (ok) "" else " (failed)")
                         if (ok) {
                             val (op, sel) = SelectorMatcher.learn(e, goal)
@@ -520,6 +562,9 @@ object AppPilot {
 
     /** Video players that apps like AYA hand streams to; reaching one means the goal is playing. */
     private val PLAYER_HANDOFF = PilotSafety.PLAYER_HANDOFF
+    private val SEASON_EP = Regex("""(?i)season\s*(\d+)(?:\s*episode\s*(\d+))?""")
+    private val SEASON_LABEL = Regex("""(?:الموسم|Season)\s*(\d+)""", RegexOption.IGNORE_CASE)
+    private val EP_LABEL = Regex("""(?:الحلقة|Episode|E)\s*(\d+).*""", RegexOption.IGNORE_CASE)
 
     /** Apps whose video plays inside the app itself (a screen with no nodes = playing). AYA/Oscar hand off instead,
      *  and their list pages are briefly empty while loading, which must not count as playing. */

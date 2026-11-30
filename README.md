@@ -7,6 +7,15 @@ It was built and tested on an Evvoli R4 (Android TV 11, Realtek RTD2851M, 2 GB R
 part of [android-tv-kit](https://github.com/malgaroshy-maker/android-tv-kit), which installs and configures it with
 Claude Code.
 
+## What is new in 1.4.1
+- "Is there a match now? play it" plays the live match directly (`sports_today` with `param=play`).
+- Questions about an app's catalog ("what romantic comedy movies are on Oscar?") get a list from the app's index; picking a row pilots the app (`app_catalog`).
+- Pilot: a repeated click that changes nothing is retried as select + OK, then a tap. The run stops after 4 identical actions.
+- Pilot: a season/episode helper selects the season tab and moves down to the episode list.
+  - Known issue: on Oscar TV it can still open the wrong episode, because the episode tiles' labels are not matched yet.
+- The assistant binding is restored automatically after updates (the mic button did nothing after one update).
+- Long-press Back was dropped: this TV does not pass Back presses to accessibility services.
+
 ## What is new in 1.4.0
 - **Netflix-style Home** (the "Smart Assist" launcher icon; Projectivy stays the TV launcher). The page is Arabic / RTL, so
   every row starts on the right. A **hero banner** (about 40 % of the height, poster scaled and cropped, gradient, big
