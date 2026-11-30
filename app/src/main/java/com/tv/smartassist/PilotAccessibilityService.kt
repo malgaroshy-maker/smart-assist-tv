@@ -77,8 +77,20 @@ class PilotAccessibilityService : AccessibilityService() {
     }
 
     /** Numbered snapshot of the active window, or null when there is none. */
+    /** Topmost application window (dialogs and popups are separate windows), else the active window. */
+    private fun topRoot(): AccessibilityNodeInfo? {
+        try {
+            val app = windows
+                .filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                .maxByOrNull { it.layer }
+            app?.root?.let { return it }
+        } catch (_: Exception) {
+        }
+        return rootInActiveWindow
+    }
+
     fun snapshot(): Pair<String?, PilotTree.Result>? {
-        val root = rootInActiveWindow ?: return null
+        val root = topRoot() ?: return null
         val pkg = root.packageName?.toString()
         val node = AxNode(root)
         return try {
@@ -92,7 +104,7 @@ class PilotAccessibilityService : AccessibilityService() {
 
     /** Walks [path] from the live root; the caller must recycle the result. */
     private fun resolve(path: List<Int>): AccessibilityNodeInfo? {
-        var cur: AccessibilityNodeInfo = rootInActiveWindow ?: return null
+        var cur: AccessibilityNodeInfo = topRoot() ?: return null
         for (idx in path) {
             val next = cur.getChild(idx)
             recycle(cur)

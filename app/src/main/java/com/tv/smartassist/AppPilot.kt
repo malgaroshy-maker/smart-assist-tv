@@ -61,6 +61,7 @@ sealed class PilotAction {
  */
 object AppPilot {
     const val MAX_STEPS = 15
+    const val APP_START_GRACE_MS = 10_000L
     const val TOTAL_TIMEOUT_MS = 80_000L
     const val SETTLE_QUIET_MS = 700L
     const val SETTLE_MAX_MS = 3_000L
@@ -189,11 +190,19 @@ object AppPilot {
         ctx.startActivity(launch)
         say(ctx, Lang.strFor(ctx, language, R.string.pilot_opened, app.label, goal), language, speak)
 
+        val launchedAt = System.currentTimeMillis()
         val hint = HINTS[app.packageName].orEmpty()
         val history = ArrayList<String>()
         var emptyWindows = 0
         var lastSig = ""
         var leftApp = 0
+        // Wait (without using steps) until the target app is actually in front; acting earlier clicks the launcher.
+        while (System.currentTimeMillis() - launchedAt < APP_START_GRACE_MS) {
+            val fg = PilotAccessibilityService.instance?.snapshot()?.first
+            if (fg == app.packageName) break
+            delay(500)
+        }
+        settle()
         for (step in 1..MAX_STEPS) {
             settle()
             val service = PilotAccessibilityService.instance ?: kotlin.run {
@@ -209,6 +218,12 @@ object AppPilot {
             }
             val (fgPkg, tree) = snap
             // Safety: the pilot must stay inside the target app. Ads in these apps open downloaders/browsers with APKs.
+            if (step > 1 && fgPkg != null && fgPkg in PLAYER_HANDOFF) {
+                // The app passed the stream to its companion/external video player: playback has started.
+                PerfLog.append(ctx, "PILOT handed off to player $fgPkg")
+                finish(ctx, language, speak, Lang.strFor(ctx, language, R.string.pilot_done, app.label))
+                return
+            }
             if (step > 1 && fgPkg != null && fgPkg != app.packageName && fgPkg != ctx.packageName) {
                 Log.w(TAG, "left target app -> $fgPkg")
                 PerfLog.append(ctx, "PILOT left app -> $fgPkg")
@@ -222,6 +237,12 @@ object AppPilot {
                 history.add("an ad/link opened another app ($fgPkg); pressed back. Do NOT click that element again")
                 delay(800)
                 continue
+            }
+            // A full-screen video player exposes (almost) no nodes. Right after we opened something, that means it plays.
+            if (fgPkg == app.packageName && tree.entries.size <= 2 && history.any { it.startsWith("click") }) {
+                PerfLog.append(ctx, "PILOT video screen detected (nodes=${tree.entries.size}) -> done")
+                finish(ctx, language, speak, Lang.strFor(ctx, language, R.string.pilot_done, app.label))
+                return
             }
             val raw = GeminiClient.structuredStep(
                 ctx, apiKey,
@@ -244,7 +265,8 @@ object AppPilot {
                 history[history.size - 1] = history.last() + " — SAME AS BEFORE, it changed nothing: do something different (enter, a result, back, or fail)"
             }
             lastSig = sig
-            PerfLog.append(ctx, "PILOT step $step: $action")
+            PerfLog.append(ctx, "PILOT step $step: $action | fg=$fgPkg nodes=${tree.entries.size} | " +
+                tree.lines.take(4).joinToString(" / ").take(160))
             when (action) {
                 is PilotAction.Done -> {
                     val msg = action.message.takeIf { sameScript(it, language) }.orEmpty().ifBlank {
@@ -311,6 +333,14 @@ object AppPilot {
         }
         finish(ctx, language, speak, Lang.strFor(ctx, language, R.string.pilot_failed, app.label))
     }
+
+    /** Video players that apps like AYA hand streams to; reaching one means the goal is playing. */
+    private val PLAYER_HANDOFF = setOf(
+        "com.wiz.videoplayer",          // WIZ player (required by AYA TV)
+        "org.videolan.vlc",
+        "com.mxtech.videoplayer.ad", "com.mxtech.videoplayer.pro",
+        "com.brouken.player"
+    )
 
     private val UNSAFE_PKG = Regex("""(?i)download|installer|vending|browser|chrome|apkpure|aptoide|mediafire|webview""")
     private val UNSAFE_LABEL = Regex("""(?i)download|install|\.apk|update|upgrade|premium|vip|subscribe|buy|purchase|sign ?in|log ?in|تحميل|تنزيل|تثبيت|تحديث|اشتراك|اشترك|شراء|تسجيل الدخول|مشغل خارجي|external player""")
