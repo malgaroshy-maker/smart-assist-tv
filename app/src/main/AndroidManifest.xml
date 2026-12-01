@@ -91,7 +91,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <intent-filter>
-                <action android:name="android.speech.action.WEB_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <intent-filter>
@@ -127,6 +126,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
+
+        <activity
+            android:name=".VoiceTypingActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Theme.SmartAssist.Overlay">
+            <intent-filter>
+                <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".ReminderBannerActivity"
@@ -196,6 +206,7 @@
                 <action android:name="com.tv.smartassist.REFRESH_WIZZI" />
                 <action android:name="com.tv.smartassist.TEST_TEXT" />
                 <action android:name="com.tv.smartassist.TEST_FALLBACK" />
+                <action android:name="com.tv.smartassist.TEST_DICTATE" />
                 <action android:name="com.tv.smartassist.CLEAR_REMINDERS" />
                 <action android:name="com.tv.smartassist.CLEAR_RECIPES" />
                 <action android:name="com.tv.smartassist.RUN_INDEX" />

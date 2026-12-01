@@ -32,6 +32,27 @@ class ConfigReceiver : BroadcastReceiver() {
                 PerfLog.dumpToLogcat(context)
             }
 
+            ACTION_TEST_DICTATE -> {
+                // adb shell am broadcast -a com.tv.smartassist.TEST_DICTATE -n com.tv.smartassist/.ConfigReceiver
+                //   --es url http://<pc-ip>:<port>/clip.wav   (a 16 kHz WAV served on the LAN)
+                // Transcribes the clip like the keyboard mic does; the result goes to the perf log (DUMP_PERF).
+                val app = context.applicationContext
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val url = intent.getStringExtra("url").orEmpty()
+                        val bytes = java.net.URL(url).openStream().use { it.readBytes() }
+                        val t0 = System.currentTimeMillis()
+                        val r = GeminiClient.transcribe(app, ConfigStore.getApiKey(app), bytes)
+                        PerfLog.append(app, "TEST_DICTATE ${System.currentTimeMillis() - t0}ms -> '${r.getOrNull() ?: "ERR " + Redact.text(r.exceptionOrNull()?.message)}'")
+                    } catch (e: Exception) {
+                        PerfLog.append(app, "TEST_DICTATE failed: ${Redact.text(e.message)}")
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
             ACTION_PLAY_MOVIE -> {
                 val movieId = intent.getStringExtra("movie_id")?.trim().orEmpty()
                 val movieName = intent.getStringExtra("movie_name")?.trim().orEmpty()
@@ -256,6 +277,7 @@ class ConfigReceiver : BroadcastReceiver() {
         const val ACTION_RUN_INDEX = "com.tv.smartassist.RUN_INDEX"
         const val ACTION_TEST_TEXT = "com.tv.smartassist.TEST_TEXT"
         const val ACTION_TEST_FALLBACK = "com.tv.smartassist.TEST_FALLBACK"
+        const val ACTION_TEST_DICTATE = "com.tv.smartassist.TEST_DICTATE"
         private const val TAG = "SmartAssistConfig"
     }
 }

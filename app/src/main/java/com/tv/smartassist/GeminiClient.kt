@@ -208,6 +208,41 @@ object GeminiClient {
         return analyze(context, apiKey, input, appCatalogText)
     }
 
+    /**
+     * Plain dictation for keyboards and app search boxes (the system speech-to-text service): returns exactly what
+     * was said, Arabic in Arabic script and English in Latin script, or "" when nothing intelligible was spoken.
+     */
+    suspend fun transcribe(context: Context, apiKey: String, wavBytes: ByteArray): Result<String> = withContext(Dispatchers.IO) {
+        val input = JSONArray().apply {
+            put(JSONObject().put("type", "text").put("text",
+                "Transcribe the speech in this audio exactly, for typing into a text field. " +
+                    "Write Arabic in Arabic script and English in Latin script, keeping mixed-language words as spoken. " +
+                    "Output only the transcript: no quotes, no labels, no translation, no trailing period unless spoken. " +
+                    "If there is no intelligible speech, output nothing."))
+            put(JSONObject().put("type", "audio").put("data", Base64.encodeToString(wavBytes, Base64.NO_WRAP)).put("mime_type", "audio/wav"))
+        }
+        val candidates = buildOrderedFastCandidates(context, ConfigStore.getFastModel(context))
+        try {
+            val (text, _) = hedged(
+                candidates, HEDGE_MS,
+                attempt = { model, calls ->
+                    val payload = JSONObject().apply {
+                        put("model", model)
+                        put("store", false)
+                        put("input", input)
+                        put("generation_config", JSONObject().put("thinking_level", if (model.startsWith("gemini-4")) "low" else "minimal"))
+                    }
+                    val http = if (model == candidates.first() && candidates.size > 1) fastClient else baseClient
+                    extractOutputText(executeInteraction(http, apiKey, payload, calls)).trim().trim('"', '“', '”').trimEnd('.', '。', '۔')
+                },
+                onError = { model, e -> Log.w(TAG, "transcribe failed on $model: ${Redact.text(e.message)}") }
+            )
+            Result.success(text)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     /** Drops pooled sockets (stale after standby / Wi-Fi reconnect) and re-warms DNS + TLS. */
     fun resetConnections() {
         try { baseClient.connectionPool.evictAll() } catch (_: Exception) {}
