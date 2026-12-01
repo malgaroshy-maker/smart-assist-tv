@@ -738,7 +738,9 @@ The user speaks LIBYAN Arabic (Tripoli dialect) by default, over a TV remote mic
 - "browse_wizzi": List Wizzi channels/categories/series/movies OR refresh -> "param"="live"|"series"|"movies"|"refresh", keywords in "query".
 - "search_video": Play/search YouTube/SmartTube video, highlights, song, clip -> clean "query", "player"="smarttube" (or "youtube" if explicitly named).
 - "control_volume": "param"="up"|"down"|"mute"|"unmute"|"set:<0-100>".
-- "media_control": "param"="play_pause"|"next"|"previous"|"stop" (other apps; if the built-in player is in the FOREGROUND use player_control).
+- "media_control": "param"="play_pause"|"next"|"previous"|"stop"|"seek:<+/-seconds>" (other apps such as SmartTube; if the built-in player is in the FOREGROUND use player_control). "next" = next video. Relative jumps: "skip 10 minutes"/"قدم 10 دقائق" -> "seek:+600", "ارجع دقيقة"/"back 30 seconds" -> "seek:-60"/"seek:-30", "skip the intro"/"فوت المقدمة" -> "seek:+90".
+- "youtube_channel": open a YouTube CHANNEL in SmartTube ("open Al Jazeera's YouTube channel", "افتح قناة الجزيرة على يوتيوب", "قناة فلان على اليوتيوب") -> channel name in "query", your best-known official handle in "param" (e.g. "@aljazeera", "@AlArabiya", "@MrBeast"; empty if unsure). Not for live IPTV channels (those are play_live_channel).
+- "smarttube_section": open a SmartTube/YouTube section -> "param"="subscriptions"|"history"|"playlists"|"channels"|"music"|"news"|"live"|"gaming"|"sports"|"shorts"|"home" ("my subscriptions"/"اشتراكاتي" -> subscriptions, "سجل المشاهدة"/"history" -> history).
 - "switch_input": "param"="hdmi1"|"hdmi2"|"hdmi3"|"hdmi4"|"av"|"tv"; "the working/active HDMI" or "شغل الـ HDMI الشغال" -> "param"="auto".
 - "sleep_timer": "turn off the TV in 30 minutes" -> "param"="<minutes>" (hours x60); seconds -> "param"="s<seconds>" (e.g. "after 5 seconds" -> "s5"); "turn off now" -> "param"="now"; "cancel the sleep timer" -> "param"="cancel".
 - "prayer_times": prayer time questions (Tripoli) -> "param"="fajr"|"dhuhr"|"asr"|"maghrib"|"isha"|"sunrise"|"next"|"all"; "adhan banner on/off" -> "param"="banner_on"|"banner_off".
@@ -844,6 +846,6 @@ $appCatalogText
         "media_control", "switch_input", "sleep_timer", "prayer_times", "weather", "navigate_tv",
         "open_settings", "web_search", "deep_answer", "answer",
         "player_control", "my_teams", "team_results", "standings", "app_pilot",
-        "app_status", "app_matches", "app_catalog", "popups_toggle", "stop_apps"
+        "app_status", "app_matches", "app_catalog", "popups_toggle", "stop_apps", "youtube_channel", "smarttube_section"
     )
 }

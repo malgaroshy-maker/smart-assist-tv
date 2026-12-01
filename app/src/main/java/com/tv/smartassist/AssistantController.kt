@@ -317,6 +317,22 @@ class AssistantController(
             "popups_toggle" -> handlePopupsToggle(decision)
             "stop_apps" -> handleStopApps(decision, apps)
 
+            "youtube_channel" -> executeAndDismiss(
+                SmartTubeControl.openChannel(context, decision.query.ifBlank { decision.transcript }, decision.param, decision.language),
+                decision.language, decision.modelUsed
+            )
+
+            "smarttube_section" -> executeAndDismiss(
+                SmartTubeControl.openSection(context, decision.param, decision.language), decision.language, decision.modelUsed
+            )
+
+            "media_control" -> {
+                val seekS = Regex("""^seek:([+-]?\d+)$""").find(decision.param.trim())?.groupValues?.get(1)?.toIntOrNull()
+                val exec = if (seekS != null) SmartTubeControl.seek(context, seekS, decision.language)
+                else TvActionExecutor.execute(context, decision, apps)
+                executeAndDismiss(exec, decision.language, decision.modelUsed)
+            }
+
             "web_search", "deep_answer" -> {
                 val isWeb = decision.action == "web_search"
                 setStatus(s(if (isWeb) R.string.searching else R.string.thinking))
@@ -1063,7 +1079,17 @@ class AssistantController(
         }
         val res = PlayerBus.send(cmd)
         if (res == null) {
-            showInstantError(s(R.string.pc_no_player), decision.language)
+            // Our player is not open: the user means the app in front (SmartTube...). Seek / pause / play it instead.
+            val p = decision.param.trim().lowercase()
+            val seekS = Regex("""^seek:([+-]?\d+)$""").find(p)?.groupValues?.get(1)?.toIntOrNull()
+            val exec = when {
+                seekS != null -> SmartTubeControl.seek(context, seekS, decision.language)
+                p in setOf("pause", "play", "play_pause", "next", "previous", "stop") ->
+                    TvActionExecutor.execute(context, decision.copy(action = "media_control", param = if (p == "pause" || p == "play") "play_pause" else p), emptyList())
+                else -> null
+            }
+            if (exec != null) executeAndDismiss(exec, decision.language, decision.modelUsed)
+            else showInstantError(s(R.string.pc_no_player), decision.language)
             return
         }
         if (res.ok) {
