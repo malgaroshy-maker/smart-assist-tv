@@ -33,7 +33,8 @@ object MemoryGuardLogic {
 
 /**
  * Every 3 minutes while the screen is on, reads the gralloc errors through the TV's own adb. When the graphics pool
- * is exhausted it force-stops every stoppable background app (not the one in front, not one playing sound).
+ * is exhausted it force-stops every stoppable background app (not the one in front, not one playing sound), and
+ * restarts the launcher when the launcher is the app in front.
  */
 object MemoryGuard {
     private const val TAG = "SmartAssistMemGuard"
@@ -77,7 +78,11 @@ object MemoryGuard {
         val playing = AppStopper.playingPackages(ctx).toSet()
         val stop = AppStopper.stoppableApps(ctx).filter { it != front && it !in playing }
         val done = AppStopper.forceStop(ctx, stop)
-        PerfLog.append(ctx, "MEMGUARD gralloc failures=$failures -> stopped ${done.joinToString(",")}")
-        Log.i(TAG, "graphics pool exhausted ($failures failures); stopped $done")
+        // With a photo wallpaper the launcher itself can get stuck retrying its buffers (seen after leaving its
+        // settings); a restart clears it at once. Only when the launcher is in front, so nothing the user watches stops.
+        val relaunch = front == StopRules.LAUNCHER
+        if (relaunch) LocalAdb.shell(ctx, "am force-stop ${StopRules.LAUNCHER}; input keyevent KEYCODE_HOME", 15_000L)
+        PerfLog.append(ctx, "MEMGUARD gralloc failures=$failures -> stopped ${done.joinToString(",")} launcherRestart=$relaunch")
+        Log.i(TAG, "graphics pool exhausted ($failures failures); stopped $done, launcher restart=$relaunch")
     }
 }
