@@ -15,6 +15,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
@@ -216,6 +218,22 @@ object AppIndexer {
             try { if (wake.isHeld) wake.release() } catch (_: Exception) {}
             forced = false
             svc.home()
+            // Fully close the apps this run opened: left in the background they hold video memory, and three of them
+            // together exhausted the TV's graphics pool (screen freeze). Skip any the user is now watching.
+            withContext(NonCancellable) {
+                try {
+                    // home() is asynchronous: wait until the scanned app has left the front before deciding.
+                    var fg = svc.foregroundPackage()
+                    val t0 = System.currentTimeMillis()
+                    while (fg in targets && System.currentTimeMillis() - t0 < 4_000L) {
+                        delay(400)
+                        fg = svc.foregroundPackage()
+                    }
+                    AppStopper.forceStop(ctx, targets.filter { it != fg })
+                } catch (e: Exception) {
+                    Log.w(TAG, "close after index failed: ${e.message}")
+                }
+            }
         }
     }
 

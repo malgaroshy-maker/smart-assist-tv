@@ -41,7 +41,10 @@ object StopRules {
     val ALWAYS_PROTECTED = setOf(KEYMAPPER, MATVT, LAUNCHER)
 
     /** Never stopped by the automatic timer (the voice "stop everything" still closes them). */
-    val AUTO_EXEMPT = setOf(SMARTTUBE, VLC)
+    val AUTO_EXEMPT = setOf(SMARTTUBE)
+
+    /** Stopped by the timer only when they are NOT playing (VLC holds video memory, but may play music in the background). */
+    val STOP_WHEN_IDLE = setOf(VLC)
 
     /** Apps that keep streaming after Home: stopped by the timer even when no sound is detected. */
     val KNOWN_STREAMING = setOf(
@@ -67,8 +70,9 @@ object StopRules {
     fun canAutoStop(pkg: String, ownPackage: String, isSystemApp: Boolean, imePackage: String?): Boolean =
         !isProtected(pkg, ownPackage, isSystemApp, imePackage) && pkg !in AUTO_EXEMPT
 
-    /** When the timer fires: stop when sound still plays or the app is a known streaming app. */
-    fun shouldStopAtDue(pkg: String, playingSound: Boolean): Boolean = playingSound || pkg in KNOWN_STREAMING
+    /** When the timer fires: stop when sound still plays or the app is a known streaming app; idle-only apps when silent. */
+    fun shouldStopAtDue(pkg: String, playingSound: Boolean): Boolean =
+        if (pkg in STOP_WHEN_IDLE) !playingSound else playingSound || pkg in KNOWN_STREAMING
 
     /** True for the launcher or a screensaver / daydream window (the screen the user went "Home" to). */
     fun isHomeLike(pkg: String?, className: String?): Boolean =

@@ -244,12 +244,19 @@ class StopRulesTest {
     }
 
     @Test
-    fun smartTubeAndVlcAreExemptFromAutoStopButNotFromTheVoiceCommand() {
+    fun smartTubeIsExemptFromAutoStopButNotFromTheVoiceCommand() {
+        assertFalse(StopRules.canAutoStop(StopRules.SMARTTUBE, own, false, null))
         for (p in listOf(StopRules.SMARTTUBE, StopRules.VLC)) {
-            assertFalse(StopRules.canAutoStop(p, own, false, null))
             assertFalse(StopRules.isProtected(p, own, false, null)) // "stop everything" may close them
         }
         assertTrue(StopRules.canAutoStop(PilotSafety.DRAMA, own, false, null))
+        assertTrue(StopRules.canAutoStop(StopRules.VLC, own, false, null))
+    }
+
+    @Test
+    fun vlcIsAutoStoppedOnlyWhenSilent() {
+        assertTrue(StopRules.shouldStopAtDue(StopRules.VLC, playingSound = false))
+        assertFalse(StopRules.shouldStopAtDue(StopRules.VLC, playingSound = true))
     }
 
     @Test

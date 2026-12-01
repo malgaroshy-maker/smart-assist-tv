@@ -106,7 +106,7 @@ object AppStopper {
 /**
  * The 30 s auto-stop: driven by the accessibility window events. A non-protected app that was in front when the
  * user went Home (launcher or screensaver in front) is force-stopped 30 s later when it still plays sound or is a known
- * streaming app. SmartTube and VLC are never stopped by it; it pauses while a pilot task or an index run is active.
+ * streaming app. SmartTube is never stopped by it, VLC only when silent; it pauses while a pilot task or an index run is active.
  * Voice: "وقف الإيقاف التلقائي" / "شغل الإيقاف التلقائي".
  */
 object AutoStop {

@@ -25,6 +25,7 @@ class SmartAssistApp : Application() {
         AppIndexer.ensureScheduled(this)
         PopupWatcher.loadSettings(this)
         GeminiClient.warmUp()
+        MemoryGuard.start(this)
         ensureAssistantBinding()
         Handler(Looper.getMainLooper()).post { tts }
         // After standby the Wi-Fi reconnects and pooled sockets are dead: reset them when the screen comes back.
